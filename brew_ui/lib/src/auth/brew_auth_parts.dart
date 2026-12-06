@@ -38,7 +38,8 @@ class BrewSignInButton extends StatelessWidget {
   /// Overrides the default label, e.g. "Link Google" in settings.
   final String? label;
 
-  /// The provider's own mark, replacing the generic icon.
+  /// The provider's own mark, replacing the default one. Google gets
+  /// [BrewGoogleMark] unless this is set.
   final Widget? leading;
 
   /// Secondary by default; an app whose main way in is this provider (BREW
@@ -49,13 +50,116 @@ class BrewSignInButton extends StatelessWidget {
   Widget build(BuildContext context) => BrewButton(
     label: label ?? kind.label,
     icon: kind.icon,
-    leading: leading,
+    leading:
+        leading ??
+        (kind == BrewSignInKind.google
+            // On a filled button the mark sits on a white disc, so its blue
+            // and yellow stay legible on the app's accent.
+            ? BrewGoogleMark(onBadge: variant == BrewButtonVariant.primary)
+            : null),
     onPressed: onPressed,
     loading: loading,
     fullWidth: true,
     size: BrewButtonSize.lg,
     variant: variant,
   );
+}
+
+/// Google's multi-colour "G", drawn from the vector in Google's sign-in
+/// branding guidelines (no asset, no network). [size] is the mark itself;
+/// [onBadge] puts it on a white disc for filled or dark backgrounds.
+class BrewGoogleMark extends StatelessWidget {
+  const BrewGoogleMark({super.key, this.size = 18, this.onBadge = false});
+
+  final double size;
+  final bool onBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget mark = CustomPaint(
+      size: Size.square(size),
+      painter: const _GoogleGPainter(),
+    );
+    if (!onBadge) return mark;
+    final pad = size * 0.2;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+      ),
+      child: Padding(padding: EdgeInsets.all(pad), child: mark),
+    );
+  }
+}
+
+class _GoogleGPainter extends CustomPainter {
+  const _GoogleGPainter();
+
+  // Brand colours from Google's guidelines.
+  static const _blue = Color(0xFF4285F4);
+  static const _green = Color(0xFF34A853);
+  static const _yellow = Color(0xFFFBBC05);
+  static const _red = Color(0xFFEA4335);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // The official paths use a 48×48 box.
+    canvas.scale(size.width / 48, size.height / 48);
+    final paint = Paint()..isAntiAlias = true;
+
+    canvas.drawPath(
+      Path()
+        ..moveTo(24, 9.5)
+        ..cubicTo(27.54, 9.5, 30.71, 10.72, 33.21, 13.1)
+        ..lineTo(40.06, 6.25)
+        ..cubicTo(35.9, 2.38, 30.47, 0, 24, 0)
+        ..cubicTo(14.62, 0, 6.51, 5.38, 2.56, 13.22)
+        ..lineTo(10.54, 19.41)
+        ..cubicTo(12.43, 13.72, 17.74, 9.5, 24, 9.5)
+        ..close(),
+      paint..color = _red,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(46.98, 24.55)
+        ..cubicTo(46.98, 22.98, 46.83, 21.46, 46.6, 20)
+        ..lineTo(24, 20)
+        ..lineTo(24, 29.02)
+        ..lineTo(36.94, 29.02)
+        ..cubicTo(36.36, 31.98, 34.68, 34.5, 32.16, 36.2)
+        ..lineTo(39.89, 42.2)
+        ..cubicTo(44.4, 38.02, 46.98, 31.84, 46.98, 24.55)
+        ..close(),
+      paint..color = _blue,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(10.53, 28.59)
+        ..cubicTo(10.05, 27.14, 9.77, 25.6, 9.77, 24)
+        ..cubicTo(9.77, 22.4, 10.04, 20.86, 10.53, 19.41)
+        ..lineTo(2.55, 13.22)
+        ..cubicTo(0.92, 16.46, 0, 20.12, 0, 24)
+        ..cubicTo(0, 27.88, 0.92, 31.54, 2.56, 34.78)
+        ..lineTo(10.53, 28.59)
+        ..close(),
+      paint..color = _yellow,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(24, 48)
+        ..cubicTo(30.48, 48, 35.93, 45.87, 39.89, 42.19)
+        ..lineTo(32.16, 36.19)
+        ..cubicTo(30.01, 37.64, 27.24, 38.49, 24, 38.49)
+        ..cubicTo(17.74, 38.49, 12.43, 34.27, 10.53, 28.58)
+        ..lineTo(2.55, 34.77)
+        ..cubicTo(6.51, 42.62, 14.62, 48, 24, 48)
+        ..close(),
+      paint..color = _green,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GoogleGPainter oldDelegate) => false;
 }
 
 /// The frame of a login screen: a centred, width-capped card with the app's
