@@ -37,7 +37,7 @@ widgets work in an app whose theme hasn't been migrated yet.
 | **Tokens** | `BrewColors` (surface tiers, accent/secondary, 3 text levels, status + readable `…Text` shades, `BrewTone`), `BrewTypography`, `BrewShape`, `BrewSpacing`, `BrewBreakpoints`, `BrewMotion` (with reduced-motion checks, `pulse`, a `spring`, and `pageTransitions` for the theme). `BrewReducedMotionTransitionsBuilder` and `BrewFadeThrough` (tab switch) build on it |
 | **Theme** | `buildBrewTheme`, `ThemeModeStore` + `brewThemeModeProvider` |
 | **Primitives** | `BrewButton`, `BrewCard`, `BrewPressable`, `BrewTextField`, `BrewApiKeyField`, `BrewSectionHeader`, `BrewStatusPill`, `BrewShimmer`, `BrewEmptyState`, `BrewErrorState` + `classifyError`, `showBrewConfirmDialog`, `showBrewTextInputDialog`, `BrewContentWidth` |
-| **Auth parts** | `BrewAuthCard`, `BrewSignInButton`, `BrewEmailPasswordForm`, `BrewDividerLabel`, `BrewBackendSetupForm` (first run of a prebuilt release) |
+| **Auth parts** | `BrewAuthCard`, `BrewSignInButton` (Google gets `BrewGoogleMark`, the official multi-colour "G"), `BrewEmailPasswordForm`, `BrewDividerLabel`, `BrewBackendSetupForm` (first run of a prebuilt release) |
 | **Settings parts** | `BrewSettingsSection`, `BrewSettingsTile`, `BrewThemeModeTile`, `BrewAccountSection`, `BrewCredentialTile` (the collapsed-card key form brew_core's README describes) |
 | **Identity** | `BrewAppIdentity` (name, accent, glyph) + `BrewIdentityScope`, `BrewAppMark`, `BrewAboutTile` / `showBrewAboutDialog`, `BrewFooter` ("Synapse · a Brew app"), `BrewAppSwitcher` / `showBrewAppSwitcher` + `brewIconByName` for `core.apps` rows |
 | **Shell** | `BrewAdaptiveShell`: bottom bar → rail → extended rail by width |

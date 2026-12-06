@@ -96,8 +96,40 @@ void main() {
       ),
     );
     expect(find.byKey(const ValueKey('mark')), findsOneWidget);
+    expect(find.byType(BrewGoogleMark), findsNothing);
     expect(find.byIcon(BrewSignInKind.google.icon), findsNothing);
     expect(find.bySemanticsLabel('Continue with Google'), findsOneWidget);
+  });
+
+  testWidgets('Google shows the brand mark by default, badged when filled', (
+    tester,
+  ) async {
+    await pumpBrew(
+      tester,
+      Column(
+        children: [
+          BrewSignInButton(kind: BrewSignInKind.google, onPressed: () {}),
+          BrewSignInButton(
+            kind: BrewSignInKind.google,
+            variant: BrewButtonVariant.primary,
+            onPressed: () {},
+          ),
+          BrewSignInButton(kind: BrewSignInKind.github, onPressed: () {}),
+        ],
+      ),
+    );
+    final marks = tester
+        .widgetList<BrewGoogleMark>(find.byType(BrewGoogleMark))
+        .toList();
+    expect(marks.map((m) => m.onBadge), [false, true]);
+    expect(find.byIcon(BrewSignInKind.google.icon), findsNothing);
+    // Other providers keep their icon.
+    expect(find.byIcon(BrewSignInKind.github.icon), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(BrewGoogleMark).first),
+      const Size.square(18),
+    );
+    expect(find.bySemanticsLabel('Continue with Google'), findsNWidgets(2));
   });
 
   testWidgets('BrewApiKeyField only ever shows the hint', (tester) async {
