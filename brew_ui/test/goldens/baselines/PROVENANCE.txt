@@ -1,3 +1,3 @@
 flutter: Flutter 3.44.8 • channel stable • https://github.com/flutter/flutter.git
-os: Ubuntu 24.04.5 LTS x86_64
-commit: ce4622e36ff5454b9fa3341117033c08fae25cff
+os: Ubuntu 26.04.1 LTS x86_64
+commit: 535ebdbf55f3d7c2d386f643921446d5cf7b6402
