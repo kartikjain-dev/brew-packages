@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:brew_core/brew_core.dart';
@@ -45,7 +46,8 @@ Map<String, Object?> sessionJson({
   },
 };
 
-typedef Route = http.Response Function(http.Request req);
+/// Async so a test can make the server stall.
+typedef Route = FutureOr<http.Response> Function(http.Request req);
 
 /// GoTrue answered from a route table keyed by `METHOD /path[?grant_type]`.
 class FakeGoTrue {

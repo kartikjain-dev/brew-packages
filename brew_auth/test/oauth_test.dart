@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:brew_auth/src/oauth/loopback.dart';
 import 'package:brew_auth/src/oauth/pkce.dart';
@@ -7,6 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Ours, not the test's own guard `timeout`, whose message is different.
+final _signInTimedOut = isA<TimeoutException>().having(
+  (e) => e.message,
+  'message',
+  'Sign-in timed out',
+);
 
 void main() {
   group('Pkce', () {
@@ -75,6 +83,28 @@ void main() {
           verifier: 'v',
         ),
         throwsA(isA<AuthException>()),
+      );
+    });
+
+    test('the abort trigger drops a stalled request', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final client = http.Client();
+      addTearDown(client.close);
+      final abort = Completer<void>();
+      // Takes the request and never answers.
+      server.listen((_) => abort.complete());
+
+      await expectLater(
+        exchangePkceCode(
+          client: client,
+          supabaseUrl: 'http://localhost:${server.port}',
+          anonKey: 'anon',
+          code: 'c',
+          verifier: 'v',
+          abortTrigger: abort.future,
+        ).timeout(const Duration(seconds: 3)),
+        throwsA(isA<http.RequestAbortedException>()),
       );
     });
   });
@@ -149,6 +179,37 @@ void main() {
         ),
         throwsA(isA<TimeoutException>()),
       );
+    });
+
+    test('times out when the browser never opens', () {
+      expect(
+        runLoopbackRedirect<String>(
+          launch: (_) => Completer<void>().future,
+          complete: (_) async => 'never',
+          timeout: const Duration(milliseconds: 100),
+          appName: 'x',
+        ).timeout(const Duration(seconds: 3)),
+        throwsA(_signInTimedOut),
+      );
+    });
+
+    test('times out when complete stalls, tells the tab and closes', () async {
+      final page = Completer<String>();
+      late Uri server;
+      await expectLater(
+        runLoopbackRedirect<String>(
+          launch: (redirectTo) {
+            server = Uri.parse(redirectTo);
+            return browser('code=abc', page)(redirectTo);
+          },
+          complete: (_) => Completer<String>().future,
+          timeout: const Duration(milliseconds: 300),
+          appName: 'x',
+        ).timeout(const Duration(seconds: 3)),
+        throwsA(_signInTimedOut),
+      );
+      expect(await page.future, contains('failed'));
+      await expectLater(http.get(server), throwsA(isA<http.ClientException>()));
     });
   });
 }

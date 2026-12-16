@@ -50,6 +50,8 @@ Uri authorizeUrl({
 /// user instead of creating a second one. That is what keeps an anonymous
 /// user's data (BrewWire's API keys, topic subscriptions…) when they upgrade
 /// to Google or GitHub.
+///
+/// Completing [abortTrigger] drops the request if it is still running.
 Future<String> exchangePkceCode({
   required http.Client client,
   required String supabaseUrl,
@@ -57,17 +59,22 @@ Future<String> exchangePkceCode({
   required String code,
   required String verifier,
   String? currentAccessToken,
+  Future<void>? abortTrigger,
 }) async {
-  final res = await client.post(
-    Uri.parse('${_trimSlash(supabaseUrl)}/auth/v1/token?grant_type=pkce'),
-    headers: {
-      'apikey': anonKey,
-      'Content-Type': 'application/json',
-      if (currentAccessToken != null)
-        'Authorization': 'Bearer $currentAccessToken',
-    },
-    body: jsonEncode({'auth_code': code, 'code_verifier': verifier}),
-  );
+  final req =
+      http.AbortableRequest(
+          'POST',
+          Uri.parse('${_trimSlash(supabaseUrl)}/auth/v1/token?grant_type=pkce'),
+          abortTrigger: abortTrigger,
+        )
+        ..headers.addAll({
+          'apikey': anonKey,
+          'Content-Type': 'application/json',
+          if (currentAccessToken != null)
+            'Authorization': 'Bearer $currentAccessToken',
+        })
+        ..body = jsonEncode({'auth_code': code, 'code_verifier': verifier});
+  final res = await http.Response.fromStream(await client.send(req));
   if (res.statusCode != 200) {
     throw AuthException(
       'Sign-in failed (${res.statusCode}): ${res.body}',

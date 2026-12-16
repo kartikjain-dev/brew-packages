@@ -401,6 +401,125 @@ void main() {
     });
   });
 
+  group('OAuth time limit', () {
+    const limit = Duration(milliseconds: 300);
+    const guard = Duration(seconds: 3);
+    final timedOut = isA<TimeoutException>().having(
+      (e) => e.message,
+      'message',
+      'Sign-in timed out',
+    );
+    const desktop = BrewAuthOptions(
+      oauthProviders: [OAuthProvider.google],
+      oauthTimeout: limit,
+    );
+
+    Future<bool> comesBack(Uri url) async {
+      final back = url.queryParameters['redirect_to']!;
+      unawaited(
+        HttpOverrides.runWithHttpOverrides(
+          () => http.get(Uri.parse('$back/?code=c')),
+          _RealHttp(),
+        ),
+      );
+      return true;
+    }
+
+    test('desktop: a stalled exchange times out, a late answer is dropped, '
+        'and a retry works', () async {
+      final stalled = Completer<http.Response>();
+      late http.Request first;
+      gotrue.routes['POST /auth/v1/token?pkce'] = (req) {
+        first = req;
+        return stalled.future;
+      };
+      gotrue.answer(
+        'POST /auth/v1/token?refresh_token',
+        sessionJson(id: 'u1', email: 'kj@example.com'),
+      );
+      final auth = make(
+        desktop,
+        platform: TargetPlatform.macOS,
+        launch: comesBack,
+      );
+
+      await expectLater(
+        auth.signInWithOAuth(OAuthProvider.google).timeout(guard),
+        throwsA(timedOut),
+      );
+
+      stalled.complete(FakeGoTrue.json({'refresh_token': 'late'}, 200, first));
+      await pumpEventQueue();
+      expect(auth.phase, AuthPhase.signedOut);
+      expect(
+        gotrue.requests.where(
+          (r) => r.url.queryParameters['grant_type'] == 'refresh_token',
+        ),
+        isEmpty,
+        reason: 'the late code exchange must not start a session',
+      );
+
+      gotrue.answer('POST /auth/v1/token?pkce', {'refresh_token': 'r2'});
+      await auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
+      expect(auth.accountLabel, 'kj@example.com');
+    });
+
+    test('desktop: a stalled session request times out', () async {
+      gotrue.answer('POST /auth/v1/token?pkce', {'refresh_token': 'r'});
+      gotrue.routes['POST /auth/v1/token?refresh_token'] = (_) =>
+          Completer<http.Response>().future;
+      final auth = make(
+        desktop,
+        platform: TargetPlatform.macOS,
+        launch: comesBack,
+      );
+
+      await expectLater(
+        auth.signInWithOAuth(OAuthProvider.google).timeout(guard),
+        throwsA(timedOut),
+      );
+      expect(auth.phase, AuthPhase.signedOut);
+    });
+
+    test('Android upgrade: a stalled exchange keeps the anonymous user and '
+        'releases the redirect', () async {
+      final stalled = Completer<http.Response>();
+      late http.Request first;
+      gotrue.answer(
+        'POST /auth/v1/signup',
+        sessionJson(id: 'anon-1', anonymous: true),
+      );
+      gotrue.routes['POST /auth/v1/token?pkce'] = (req) {
+        first = req;
+        return stalled.future;
+      };
+      final auth = make(
+        const BrewAuthOptions(
+          anonymous: true,
+          oauthProviders: [OAuthProvider.google],
+          nativeRedirect: _native,
+          oauthTimeout: limit,
+        ),
+      );
+      await auth.ensureSession();
+
+      final done = auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
+      final failed = expectLater(done, throwsA(timedOut));
+      await pumpEventQueue();
+      links.add(Uri.parse('$_native?code=c'));
+      await failed;
+
+      stalled.complete(FakeGoTrue.json({'refresh_token': 'late'}, 200, first));
+      await pumpEventQueue();
+      expect(auth.isAnonymous, isTrue);
+      expect(auth.user?.id, 'anon-1');
+      expect(
+        BrewAuth.detectSessionInUri(Uri.parse('$_native?code=later')),
+        isTrue,
+      );
+    });
+  });
+
   group('web OAuth return', () {
     test('a code in the page URL holds the phase at unknown', () async {
       gotrue.answer(

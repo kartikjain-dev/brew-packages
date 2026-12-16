@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'auth_options.dart';
 import 'auth_phase.dart';
+import 'oauth/deadline.dart';
 import 'oauth/loopback.dart';
 import 'oauth/pkce.dart';
 
@@ -231,6 +232,7 @@ class BrewAuth extends ChangeNotifier {
   /// loopback URL. Exchanged here with the current session attached, so an
   /// anonymous user is upgraded, not replaced.
   Future<void> _loopback(OAuthProvider provider, {int port = 0}) async {
+    final deadline = SignInDeadline(options.oauthTimeout);
     final pkce = Pkce.generate();
     final refresh = await runLoopbackRedirect<String>(
       appName: options.appName,
@@ -249,10 +251,10 @@ class BrewAuth extends ChangeNotifier {
         if (code == null) {
           throw const AuthException('Sign-in returned without a code');
         }
-        return _exchange(code, pkce);
+        return _exchange(code, pkce, deadline);
       },
     );
-    await _adopt(refresh);
+    await _adopt(refresh, deadline);
   }
 
   /// Anonymous → real account on Android/iOS. The SDK's own deep-link
@@ -263,6 +265,7 @@ class BrewAuth extends ChangeNotifier {
   /// while the user is in the browser, the upgrade silently doesn't happen;
   /// acceptable because it starts from a deliberate tap, not a login wall.
   Future<void> _nativeUpgrade(OAuthProvider provider) async {
+    final deadline = SignInDeadline(options.oauthTimeout);
     final redirect = options.nativeRedirect!;
     final pkce = Pkce.generate();
     final code = Completer<String>();
@@ -277,33 +280,45 @@ class BrewAuth extends ChangeNotifier {
     });
     _manualRedirect = redirect;
     try {
-      await _open(
-        authorizeUrl(
-          supabaseUrl: config.supabaseUrl,
-          provider: provider,
-          redirectTo: redirect,
-          pkce: pkce,
+      await deadline.bound(
+        _open(
+          authorizeUrl(
+            supabaseUrl: config.supabaseUrl,
+            provider: provider,
+            redirectTo: redirect,
+            pkce: pkce,
+          ),
         ),
       );
-      final c = await code.future.timeout(options.oauthTimeout);
-      await _adopt(await _exchange(c, pkce));
+      final c = await deadline.bound(code.future);
+      await _adopt(await _exchange(c, pkce, deadline), deadline);
     } finally {
       _manualRedirect = null;
       unawaited(sub.cancel());
     }
   }
 
-  Future<String> _exchange(String code, Pkce pkce) => exchangePkceCode(
-    client: _http,
-    supabaseUrl: config.supabaseUrl,
-    anonKey: config.supabaseAnonKey,
-    code: code,
-    verifier: pkce.verifier,
-    currentAccessToken: _client.auth.currentSession?.accessToken,
-  );
+  Future<String> _exchange(String code, Pkce pkce, SignInDeadline deadline) {
+    final abort = Completer<void>();
+    return deadline.bound(
+      exchangePkceCode(
+        client: _http,
+        supabaseUrl: config.supabaseUrl,
+        anonKey: config.supabaseAnonKey,
+        code: code,
+        verifier: pkce.verifier,
+        currentAccessToken: _client.auth.currentSession?.accessToken,
+        abortTrigger: abort.future,
+      ),
+      onExpired: abort.complete,
+    );
+  }
 
-  Future<void> _adopt(String refreshToken) async {
-    final res = await _client.auth.setSession(refreshToken);
+  /// The SDK can't abort its own request, so a session that arrives after the
+  /// deadline is still stored, unless another sign-in or sign-out happened
+  /// meanwhile: the SDK then drops it.
+  Future<void> _adopt(String refreshToken, SignInDeadline deadline) async {
+    final res = await deadline.bound(_client.auth.setSession(refreshToken));
     _set(res.user ?? _client.auth.currentUser);
   }
 
