@@ -575,7 +575,7 @@ void main() {
       await failed;
     });
 
-    test('an answer after dispose is ignored', () async {
+    test('an answer after dispose is an error and stores no session', () async {
       final session = sessionJson(id: 'u1', email: 'kj@example.com');
       final (release, asked) = stallFirstExchange(session, session);
       final client = gotrue.client();
@@ -590,9 +590,10 @@ void main() {
       );
       final done = auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
       await asked.future;
+      final failed = expectLater(done, throwsA(isA<AuthException>()));
       auth.dispose();
       release.complete();
-      await done;
+      await failed;
       expect(client.auth.currentSession, isNull);
     });
   });

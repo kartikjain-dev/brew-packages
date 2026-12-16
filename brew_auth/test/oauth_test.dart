@@ -246,6 +246,7 @@ void main() {
 
     test('a callback request that never ends cannot hold it open', () async {
       late Socket tab;
+      var completing = false;
       final dropped = Completer<void>();
       await expectLater(
         runLoopbackRedirect<String>(
@@ -264,12 +265,16 @@ void main() {
             );
             await tab.flush();
           },
-          complete: (_) => Completer<String>().future,
-          deadline: SignInDeadline(const Duration(milliseconds: 300)),
+          complete: (_) {
+            completing = true;
+            return Completer<String>().future;
+          },
+          deadline: SignInDeadline(const Duration(seconds: 1)),
           appName: 'x',
         ).timeout(const Duration(seconds: 6)),
         throwsA(_signInTimedOut),
       );
+      expect(completing, isTrue, reason: 'it timed out with the tab waiting');
       await dropped.future.timeout(const Duration(seconds: 3));
       tab.destroy();
     });

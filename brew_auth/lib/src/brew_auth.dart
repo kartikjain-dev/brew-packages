@@ -328,7 +328,9 @@ class BrewAuth extends ChangeNotifier {
   /// can abort, so a session could still land after the sign-in had timed out.
   /// This makes no request.
   Future<void> _adopt(Session session) async {
-    if (_disposed) return;
+    if (_disposed) {
+      throw const AuthException('Sign-in was abandoned');
+    }
     await _client.auth.setInitialSession(jsonEncode(session.toJson()));
     _set(_client.auth.currentUser);
   }
