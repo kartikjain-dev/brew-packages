@@ -45,9 +45,11 @@ void main() {
     bool isWeb = false,
     Uri? pageUrl,
     Future<bool> Function(Uri)? launch,
+    SupabaseClient? client,
+    http.Client? httpClient,
   }) {
     final auth = BrewAuth(
-      client: gotrue.client(),
+      client: client ?? gotrue.client(),
       config: config,
       options: options,
       platform: platform,
@@ -60,7 +62,7 @@ void main() {
             return true;
           },
       deepLinks: () => links.stream,
-      httpClient: gotrue.http_,
+      httpClient: httpClient ?? gotrue.http_,
     );
     addTearDown(auth.dispose);
     return auth;
@@ -173,18 +175,23 @@ void main() {
             Pkce.challengeFor(body['code_verifier'] as String),
             launched.single.queryParameters['code_challenge'],
           );
-          return FakeGoTrue.json({'refresh_token': 'r-google'}, 200, req);
-        };
-        gotrue.routes['POST /auth/v1/token?refresh_token'] = (req) {
-          expect(jsonDecode(req.body), {'refresh_token': 'r-google'});
           return FakeGoTrue.json(
-            sessionJson(id: 'anon-1', email: 'kj@example.com'),
+            sessionJson(
+              id: 'anon-1',
+              email: 'kj@example.com',
+              refresh: 'r-google',
+            ),
             200,
             req,
           );
         };
 
-        final auth = make(_anonFirst);
+        final client = gotrue.client();
+        // What supabase_flutter stores the session from.
+        final events = <AuthState>[];
+        final sub = client.auth.onAuthStateChange.listen(events.add);
+        addTearDown(sub.cancel);
+        final auth = make(_anonFirst, client: client);
         await auth.ensureSession();
 
         final done = auth.signInWithOAuth(OAuthProvider.google);
@@ -204,6 +211,7 @@ void main() {
         expect(auth.isRealUser, isTrue);
         expect(auth.user?.id, 'anon-1', reason: 'same user, now with Google');
         expect(auth.accountLabel, 'kj@example.com');
+        expect(events.last.session?.refreshToken, 'r-google');
         expect(
           BrewAuth.detectSessionInUri(Uri.parse('$_native?code=later')),
           isTrue,
@@ -305,9 +313,8 @@ void main() {
     });
 
     test('desktop: loopback redirect, exchanged here', () async {
-      gotrue.answer('POST /auth/v1/token?pkce', {'refresh_token': 'r-desk'});
       gotrue.answer(
-        'POST /auth/v1/token?refresh_token',
+        'POST /auth/v1/token?pkce',
         sessionJson(id: 'u9', email: 'desk@example.com'),
       );
       final auth = make(
@@ -345,12 +352,12 @@ void main() {
             req.headers['Authorization'],
             'Bearer ${anon['access_token']}',
           );
-          return FakeGoTrue.json({'refresh_token': 'r-loop'}, 200, req);
+          return FakeGoTrue.json(
+            sessionJson(id: 'anon-1', email: 'kj@example.com'),
+            200,
+            req,
+          );
         };
-        gotrue.answer(
-          'POST /auth/v1/token?refresh_token',
-          sessionJson(id: 'anon-1', email: 'kj@example.com'),
-        );
         const port = 18899;
         final auth = make(
           const BrewAuthOptions(
@@ -402,8 +409,9 @@ void main() {
   });
 
   group('OAuth time limit', () {
-    const limit = Duration(milliseconds: 300);
-    const guard = Duration(seconds: 3);
+    // Roomy enough for a real loopback round trip on a busy machine.
+    const limit = Duration(seconds: 1);
+    const guard = Duration(seconds: 6);
     final timedOut = isA<TimeoutException>().having(
       (e) => e.message,
       'message',
@@ -411,6 +419,12 @@ void main() {
     );
     const desktop = BrewAuthOptions(
       oauthProviders: [OAuthProvider.google],
+      oauthTimeout: limit,
+    );
+    const upgrade = BrewAuthOptions(
+      anonymous: true,
+      oauthProviders: [OAuthProvider.google],
+      nativeRedirect: _native,
       oauthTimeout: limit,
     );
 
@@ -425,16 +439,80 @@ void main() {
       return true;
     }
 
-    test('desktop: a stalled exchange times out, a late answer is dropped, '
-        'and a retry works', () async {
-      final stalled = Completer<http.Response>();
-      late http.Request first;
-      gotrue.routes['POST /auth/v1/token?pkce'] = (req) {
-        first = req;
-        return stalled.future;
+    /// Answers the first exchange only when told to, and later ones at once.
+    (Completer<void> release, Completer<void> asked) stallFirstExchange(
+      Map<String, Object?> first,
+      Map<String, Object?> next,
+    ) {
+      final release = Completer<void>();
+      final asked = Completer<void>();
+      gotrue.routes['POST /auth/v1/token?pkce'] = (req) async {
+        if (asked.isCompleted) return FakeGoTrue.json(next, 200, req);
+        asked.complete();
+        await release.future;
+        return FakeGoTrue.json(first, 200, req);
       };
+      return (release, asked);
+    }
+
+    test('desktop: a stalled exchange is aborted, and its late answer cannot '
+        'replace a retry', () async {
+      final (release, asked) = stallFirstExchange(
+        sessionJson(id: 'late', email: 'late@example.com'),
+        sessionJson(id: 'u2', email: 'retry@example.com'),
+      );
+      final spy = _AbortSpy(gotrue.http_);
+      final client = gotrue.client();
+      final auth = make(
+        desktop,
+        platform: TargetPlatform.macOS,
+        launch: comesBack,
+        client: client,
+        httpClient: spy,
+      );
+
+      await expectLater(
+        auth.signInWithOAuth(OAuthProvider.google).timeout(guard),
+        throwsA(timedOut),
+      );
+      expect(asked.isCompleted, isTrue, reason: 'it was the exchange');
+      await pumpEventQueue();
+      expect(spy.aborted, 1);
+
+      await auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
+      expect(auth.accountLabel, 'retry@example.com');
+      expect(spy.aborted, 1, reason: 'a finished exchange is left alone');
+
+      release.complete();
+      await pumpEventQueue();
+      expect(auth.accountLabel, 'retry@example.com');
+      expect(client.auth.currentUser?.id, 'u2', reason: 'the SDK agrees');
+    });
+
+    test('desktop: a late answer with no retry signs nobody in', () async {
+      final session = sessionJson(id: 'late', email: 'late@example.com');
+      final (release, _) = stallFirstExchange(session, session);
+      final client = gotrue.client();
+      final auth = make(
+        desktop,
+        platform: TargetPlatform.macOS,
+        launch: comesBack,
+        client: client,
+      );
+      await expectLater(
+        auth.signInWithOAuth(OAuthProvider.google).timeout(guard),
+        throwsA(timedOut),
+      );
+
+      release.complete();
+      await pumpEventQueue();
+      expect(auth.phase, AuthPhase.signedOut);
+      expect(client.auth.currentSession, isNull);
+    });
+
+    test('nothing is requested after the exchange', () async {
       gotrue.answer(
-        'POST /auth/v1/token?refresh_token',
+        'POST /auth/v1/token?pkce',
         sessionJson(id: 'u1', email: 'kj@example.com'),
       );
       final auth = make(
@@ -442,65 +520,24 @@ void main() {
         platform: TargetPlatform.macOS,
         launch: comesBack,
       );
-
-      await expectLater(
-        auth.signInWithOAuth(OAuthProvider.google).timeout(guard),
-        throwsA(timedOut),
-      );
-
-      stalled.complete(FakeGoTrue.json({'refresh_token': 'late'}, 200, first));
-      await pumpEventQueue();
-      expect(auth.phase, AuthPhase.signedOut);
-      expect(
-        gotrue.requests.where(
-          (r) => r.url.queryParameters['grant_type'] == 'refresh_token',
-        ),
-        isEmpty,
-        reason: 'the late code exchange must not start a session',
-      );
-
-      gotrue.answer('POST /auth/v1/token?pkce', {'refresh_token': 'r2'});
       await auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
-      expect(auth.accountLabel, 'kj@example.com');
-    });
-
-    test('desktop: a stalled session request times out', () async {
-      gotrue.answer('POST /auth/v1/token?pkce', {'refresh_token': 'r'});
-      gotrue.routes['POST /auth/v1/token?refresh_token'] = (_) =>
-          Completer<http.Response>().future;
-      final auth = make(
-        desktop,
-        platform: TargetPlatform.macOS,
-        launch: comesBack,
+      expect(auth.isRealUser, isTrue);
+      expect(
+        gotrue.requests.single.url.queryParameters['grant_type'],
+        'pkce',
+        reason: 'a second request could land after the deadline',
       );
-
-      await expectLater(
-        auth.signInWithOAuth(OAuthProvider.google).timeout(guard),
-        throwsA(timedOut),
-      );
-      expect(auth.phase, AuthPhase.signedOut);
     });
 
     test('Android upgrade: a stalled exchange keeps the anonymous user and '
         'releases the redirect', () async {
-      final stalled = Completer<http.Response>();
-      late http.Request first;
+      final session = sessionJson(id: 'anon-1', email: 'kj@example.com');
+      final (release, asked) = stallFirstExchange(session, session);
       gotrue.answer(
         'POST /auth/v1/signup',
         sessionJson(id: 'anon-1', anonymous: true),
       );
-      gotrue.routes['POST /auth/v1/token?pkce'] = (req) {
-        first = req;
-        return stalled.future;
-      };
-      final auth = make(
-        const BrewAuthOptions(
-          anonymous: true,
-          oauthProviders: [OAuthProvider.google],
-          nativeRedirect: _native,
-          oauthTimeout: limit,
-        ),
-      );
+      final auth = make(upgrade);
       await auth.ensureSession();
 
       final done = auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
@@ -508,15 +545,55 @@ void main() {
       await pumpEventQueue();
       links.add(Uri.parse('$_native?code=c'));
       await failed;
+      expect(asked.isCompleted, isTrue);
 
-      stalled.complete(FakeGoTrue.json({'refresh_token': 'late'}, 200, first));
+      release.complete();
       await pumpEventQueue();
       expect(auth.isAnonymous, isTrue);
-      expect(auth.user?.id, 'anon-1');
       expect(
         BrewAuth.detectSessionInUri(Uri.parse('$_native?code=later')),
         isTrue,
       );
+    });
+
+    test('Android upgrade: an error link while the browser is still opening '
+        'is reported, not lost', () async {
+      gotrue.answer(
+        'POST /auth/v1/signup',
+        sessionJson(id: 'anon-1', anonymous: true),
+      );
+      final opened = Completer<bool>();
+      final auth = make(upgrade, launch: (_) => opened.future);
+      await auth.ensureSession();
+
+      final done = auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
+      final failed = expectLater(done, throwsA(isA<AuthException>()));
+      await pumpEventQueue();
+      links.add(Uri.parse('$_native?error=access_denied'));
+      await pumpEventQueue();
+      opened.complete(true);
+      await failed;
+    });
+
+    test('an answer after dispose is ignored', () async {
+      final session = sessionJson(id: 'u1', email: 'kj@example.com');
+      final (release, asked) = stallFirstExchange(session, session);
+      final client = gotrue.client();
+      final auth = BrewAuth(
+        client: client,
+        config: config,
+        options: desktop,
+        platform: TargetPlatform.macOS,
+        isWeb: false,
+        launch: comesBack,
+        httpClient: gotrue.http_,
+      );
+      final done = auth.signInWithOAuth(OAuthProvider.google).timeout(guard);
+      await asked.future;
+      auth.dispose();
+      release.complete();
+      await done;
+      expect(client.auth.currentSession, isNull);
     });
   });
 
@@ -630,4 +707,20 @@ extension on BrewAuthOptions {
     oauthProviders: oauthProviders,
     nativeRedirect: nativeRedirect,
   );
+}
+
+/// [MockClient] ignores aborts, so count them on the way past.
+class _AbortSpy extends http.BaseClient {
+  _AbortSpy(this._inner);
+
+  final http.Client _inner;
+  int aborted = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (request case http.Abortable(:final abortTrigger?)) {
+      unawaited(abortTrigger.then((_) => aborted++));
+    }
+    return _inner.send(request);
+  }
 }

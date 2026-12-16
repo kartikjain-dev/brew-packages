@@ -9,17 +9,28 @@ class SignInDeadline {
 
   final Duration _limit;
   final Stopwatch _clock = Stopwatch()..start();
+  bool _expired = false;
 
-  /// [step], or a [TimeoutException] once the limit is used up. [onExpired]
-  /// can then stop the work; whatever [step] still returns is ignored.
-  Future<T> bound<T>(Future<T> step, {void Function()? onExpired}) {
+  /// Runs [step], or throws a [TimeoutException] once the limit is used up.
+  /// After that, no further step is started. [onExpired] can stop the work;
+  /// whatever [step] still returns is ignored.
+  Future<T> bound<T>(
+    Future<T> Function() step, {
+    void Function()? onExpired,
+  }) async {
     final left = _limit - _clock.elapsed;
-    return step.timeout(
-      left.isNegative ? Duration.zero : left,
+    if (_expired || left <= Duration.zero) throw _expire();
+    return step().timeout(
+      left,
       onTimeout: () {
         onExpired?.call();
-        throw TimeoutException('Sign-in timed out');
+        throw _expire();
       },
     );
+  }
+
+  TimeoutException _expire() {
+    _expired = true;
+    return TimeoutException('Sign-in timed out');
   }
 }

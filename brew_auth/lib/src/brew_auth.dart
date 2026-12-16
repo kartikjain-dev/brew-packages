@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
 import 'package:brew_core/brew_core.dart';
@@ -80,6 +81,7 @@ class BrewAuth extends ChangeNotifier {
   late final StreamSubscription<AuthState> _sub;
   Timer? _settleTimer;
   Completer<void>? _settled;
+  bool _disposed = false;
   late AuthPhase _phase;
   User? _user;
 
@@ -119,6 +121,7 @@ class BrewAuth extends ChangeNotifier {
   }
 
   void _set(User? user) {
+    if (_disposed) return;
     _settleTimer?.cancel();
     final settled = _settled;
     _settled = null;
@@ -234,10 +237,10 @@ class BrewAuth extends ChangeNotifier {
   Future<void> _loopback(OAuthProvider provider, {int port = 0}) async {
     final deadline = SignInDeadline(options.oauthTimeout);
     final pkce = Pkce.generate();
-    final refresh = await runLoopbackRedirect<String>(
+    await runLoopbackRedirect<void>(
       appName: options.appName,
       port: port,
-      timeout: options.oauthTimeout,
+      deadline: deadline,
       launch: (redirectTo) => _open(
         authorizeUrl(
           supabaseUrl: config.supabaseUrl,
@@ -246,15 +249,16 @@ class BrewAuth extends ChangeNotifier {
           pkce: pkce,
         ),
       ),
-      complete: (callback) {
+      complete: (callback) async {
         final code = codeFromRedirect(callback);
         if (code == null) {
           throw const AuthException('Sign-in returned without a code');
         }
-        return _exchange(code, pkce, deadline);
+        // Before the tab hears it worked, so the two can't disagree.
+        final session = await _exchange(code, pkce, deadline);
+        await deadline.bound(() => _adopt(session));
       },
     );
-    await _adopt(refresh, deadline);
   }
 
   /// Anonymous → real account on Android/iOS. The SDK's own deep-link
@@ -269,6 +273,8 @@ class BrewAuth extends ChangeNotifier {
     final redirect = options.nativeRedirect!;
     final pkce = Pkce.generate();
     final code = Completer<String>();
+    // An error link can arrive before anything awaits the code.
+    code.future.ignore();
     final sub = _deepLinks().listen((uri) {
       if (code.isCompleted || !uri.toString().startsWith(redirect)) return;
       try {
@@ -277,11 +283,12 @@ class BrewAuth extends ChangeNotifier {
       } catch (e) {
         code.completeError(e);
       }
-    });
+    }, onError: (_) {});
     _manualRedirect = redirect;
+    _manualAttempts++;
     try {
       await deadline.bound(
-        _open(
+        () => _open(
           authorizeUrl(
             supabaseUrl: config.supabaseUrl,
             provider: provider,
@@ -290,18 +297,19 @@ class BrewAuth extends ChangeNotifier {
           ),
         ),
       );
-      final c = await deadline.bound(code.future);
-      await _adopt(await _exchange(c, pkce, deadline), deadline);
+      final c = await deadline.bound(() => code.future);
+      final session = await _exchange(c, pkce, deadline);
+      await deadline.bound(() => _adopt(session));
     } finally {
-      _manualRedirect = null;
+      if (--_manualAttempts == 0) _manualRedirect = null;
       unawaited(sub.cancel());
     }
   }
 
-  Future<String> _exchange(String code, Pkce pkce, SignInDeadline deadline) {
+  Future<Session> _exchange(String code, Pkce pkce, SignInDeadline deadline) {
     final abort = Completer<void>();
     return deadline.bound(
-      exchangePkceCode(
+      () => exchangePkceCode(
         client: _http,
         supabaseUrl: config.supabaseUrl,
         anonKey: config.supabaseAnonKey,
@@ -314,12 +322,15 @@ class BrewAuth extends ChangeNotifier {
     );
   }
 
-  /// The SDK can't abort its own request, so a session that arrives after the
-  /// deadline is still stored, unless another sign-in or sign-out happened
-  /// meanwhile: the SDK then drops it.
-  Future<void> _adopt(String refreshToken, SignInDeadline deadline) async {
-    final res = await deadline.bound(_client.auth.setSession(refreshToken));
-    _set(res.user ?? _client.auth.currentUser);
+  /// Hands [session] to the SDK, which stores it and tells its listeners.
+  ///
+  /// Not `setSession`: that refreshes the tokens again over a request nothing
+  /// can abort, so a session could still land after the sign-in had timed out.
+  /// This makes no request.
+  Future<void> _adopt(Session session) async {
+    if (_disposed) return;
+    await _client.auth.setInitialSession(jsonEncode(session.toJson()));
+    _set(_client.auth.currentUser);
   }
 
   Future<void> _open(Uri url) async {
@@ -330,6 +341,7 @@ class BrewAuth extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _settleTimer?.cancel();
     unawaited(_sub.cancel());
     if (_ownsHttp) _http.close();
@@ -339,6 +351,10 @@ class BrewAuth extends ChangeNotifier {
   // ── SDK deep-link handling ────────────────────────────────────────────────
 
   static String? _manualRedirect;
+
+  /// Attempts still using [_manualRedirect], so one that ends doesn't release
+  /// it under another.
+  static int _manualAttempts = 0;
 
   /// Pass as `FlutterAuthClientOptions.detectSessionInUriPredicate`
   /// (supabase_flutter ≥ 2.17.1) in apps whose Android/iOS users can upgrade

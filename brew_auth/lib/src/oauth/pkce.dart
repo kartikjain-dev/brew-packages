@@ -44,7 +44,7 @@ Uri authorizeUrl({
   },
 );
 
-/// Exchanges an OAuth [code] for tokens and returns the refresh token.
+/// Exchanges an OAuth [code] for a session.
 ///
 /// When [currentAccessToken] is given, GoTrue links the new identity to that
 /// user instead of creating a second one. That is what keeps an anonymous
@@ -52,7 +52,10 @@ Uri authorizeUrl({
 /// to Google or GitHub.
 ///
 /// Completing [abortTrigger] drops the request if it is still running.
-Future<String> exchangePkceCode({
+///
+/// The provider's own tokens (Google, GitHub) are left out: no app uses them,
+/// and the session is written to local storage.
+Future<Session> exchangePkceCode({
   required http.Client client,
   required String supabaseUrl,
   required String anonKey,
@@ -81,12 +84,14 @@ Future<String> exchangePkceCode({
       statusCode: '${res.statusCode}',
     );
   }
-  final refresh =
-      (jsonDecode(res.body) as Map<String, dynamic>)['refresh_token'];
-  if (refresh is! String) {
-    throw const AuthException('Sign-in response had no refresh token');
+  final json = (jsonDecode(res.body) as Map<String, dynamic>)
+    ..remove('provider_token')
+    ..remove('provider_refresh_token');
+  final session = Session.fromJson(json);
+  if (session?.refreshToken == null) {
+    throw const AuthException('Sign-in response had no session');
   }
-  return refresh;
+  return session!;
 }
 
 /// The `code` from an OAuth redirect, or throws the provider's error.
