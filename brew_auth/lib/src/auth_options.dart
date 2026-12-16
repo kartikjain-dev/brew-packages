@@ -59,7 +59,10 @@ class BrewAuthOptions {
   /// Shown on the page the desktop browser tab lands on after sign-in.
   final String appName;
 
-  /// How long to wait for the user to finish in the browser.
+  /// How long an OAuth sign-in that [BrewAuth] completes itself (desktop,
+  /// loopback and the anonymous upgrade) may take in total, from opening the
+  /// browser to having a session. After that it fails with a
+  /// `TimeoutException` and the user can try again.
   final Duration oauthTimeout;
 
   String get resolvedWebRedirect => webRedirect?.call() ?? Uri.base.origin;

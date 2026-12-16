@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'deadline.dart';
+
 /// Catches one OAuth redirect on `http://localhost:<port>` (RFC 8252).
 ///
 /// Desktop only. Supabase accepts any `http://localhost:*` redirect without an
@@ -13,42 +15,45 @@ import 'dart:io';
 /// Binds [port] (0, the default, picks a free one), calls [launch] with the redirect URL, waits for
 /// the browser to come back, runs [complete] on the callback URL, and only
 /// then answers the browser, so the tab can say whether it worked.
+///
+/// [deadline] covers all three together, not just the wait for the browser.
 Future<T> runLoopbackRedirect<T>({
   required Future<void> Function(String redirectTo) launch,
   required Future<T> Function(Uri callback) complete,
-  required Duration timeout,
+  required SignInDeadline deadline,
   required String appName,
   int port = 0,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
   try {
     final redirectTo = 'http://localhost:${server.port}';
-    await launch(redirectTo);
+    await deadline.bound(() => launch(redirectTo));
 
     // Browsers also ask for /favicon.ico; only the callback carries a query.
-    final request = await server
-        .firstWhere((r) => r.uri.path != '/favicon.ico')
-        .timeout(
-          timeout,
-          onTimeout: () => throw TimeoutException('Sign-in timed out'),
-        );
+    final request = await deadline.bound(
+      () => server.firstWhere((r) => r.uri.path != '/favicon.ico'),
+    );
     final callback = Uri.parse(redirectTo).replace(query: request.uri.query);
 
     Object? error;
     StackTrace? stack;
     T? result;
     try {
-      result = await complete(callback);
+      result = await deadline.bound(() => complete(callback));
     } catch (e, s) {
       error = e;
       stack = s;
     }
 
-    request.response
-      ..statusCode = HttpStatus.ok
-      ..headers.contentType = ContentType.html
-      ..write(_page(appName, success: error == null));
-    await request.response.close();
+    // The page is a courtesy: a tab that is gone or never finishes its request
+    // must not change the outcome or keep the sign-in waiting.
+    try {
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.html
+        ..write(_page(appName, success: error == null));
+      await request.response.close().timeout(const Duration(seconds: 2));
+    } catch (_) {}
 
     if (error != null) Error.throwWithStackTrace(error, stack!);
     return result as T;
