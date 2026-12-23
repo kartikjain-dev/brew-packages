@@ -31,6 +31,10 @@
 # missing, and nothing else.
 #
 # Bundle files must not contain their own BEGIN/COMMIT.
+#
+# NAME and the *.sql file names may use letters, digits, dot, underscore and
+# hyphen only; anything else is refused before the database is touched. DIR may
+# be any path without a line break, spaces and quotes included.
 
 set -euo pipefail
 
@@ -62,6 +66,20 @@ sha256() {
 # SQL literal: single quotes doubled.
 lit() { printf "'%s'" "${1//\'/\'\'}"; }
 
+# psql meta-command argument (\i): single-quoted, so spaces stay part of it.
+# psql reads backslash sequences inside the quotes, hence the two escapes.
+meta() {
+  local v=${1//\\/\\\\}
+  v=${v//\'/\\\'}
+  printf "'%s'" "$v"
+}
+
+# Names go into SQL and \echo text as they are, so only plain ones are allowed.
+plain_name() {
+  local LC_ALL=C
+  [[ $1 =~ ^[A-Za-z0-9._-]+$ ]]
+}
+
 script=$(mktemp)
 trap 'rm -f "$script"' EXIT
 
@@ -92,6 +110,10 @@ SQL
   for comp in "${COMPONENTS[@]}"; do
     name="${comp%%=*}"
     dir="${comp#*=}"
+    plain_name "$name" || { echo "brew-migrate: unsupported component name: '$name' (use letters, digits, . _ -)" >&2; exit 65; }
+    [[ $dir != *[$'\n\r']* ]] || { echo "brew-migrate: line break in directory path" >&2; exit 65; }
+    # psql expands a leading ~ itself; the shell has already had its turn.
+    [[ $dir == "~"* ]] && dir="./$dir"
     [[ -d "$dir" ]] || { echo "brew-migrate: no such directory: $dir" >&2; exit 66; }
     shopt -s nullglob
     files=("$dir"/*.sql)
@@ -100,6 +122,7 @@ SQL
 
     for path in "${files[@]}"; do
       file=$(basename "$path")
+      plain_name "$file" || { echo "brew-migrate: unsupported file name in $dir: '$file' (use letters, digits, . _ -)" >&2; exit 65; }
       sum=$(sha256 "$path")
       label="$name/$file"
       where="component = $(lit "$name") and file = $(lit "$file")"
@@ -121,7 +144,7 @@ SQL
       else
         echo "  \\echo 'applying     $label'"
         echo "  begin;"
-        echo "  \\i $path"
+        echo "  \\i $(meta "$path")"
         echo "  insert into brew_meta.applied (component, file, checksum) values ($(lit "$name"), $(lit "$file"), $(lit "$sum"));"
         echo "  commit;"
       fi

@@ -69,6 +69,10 @@ jobs:
           if supabase/migrate/brew-migrate core="$edited"; then
             echo 'an edited, already-applied file was accepted' >&2; exit 1
           fi
+      - name: Paths with spaces, and refused names
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: supabase/migrate/test-brew-migrate.sh
       - name: Core is in place
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -Atc \
