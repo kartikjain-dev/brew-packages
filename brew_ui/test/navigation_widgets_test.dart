@@ -1,0 +1,938 @@
+import 'dart:ui' show Tristate;
+
+import 'package:brew_ui/brew_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'harness.dart';
+
+const _items = [
+  BrewNavItem(id: 'home', label: 'Home', icon: Icons.home_outlined),
+  BrewNavItem(id: 'tasks', label: 'Tasks', icon: Icons.check_circle_outline),
+  BrewNavItem(id: 'board', label: 'Board', icon: Icons.view_kanban_outlined),
+  BrewNavItem(id: 'agents', label: 'Agents', icon: Icons.smart_toy_outlined),
+  BrewNavItem(id: 'spaces', label: 'Spaces', icon: Icons.apps_rounded),
+];
+
+/// Rebuilds with a new selection, the way an app does after a tap.
+class _Host extends StatefulWidget {
+  const _Host({required this.initial, required this.builder});
+
+  final String? initial;
+  final Widget Function(String? selected, ValueChanged<String?> select) builder;
+
+  @override
+  State<_Host> createState() => _HostState();
+}
+
+class _HostState extends State<_Host> {
+  late String? _selected = widget.initial;
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_selected, (id) => setState(() => _selected = id));
+}
+
+Widget _reduced(Widget child) => Builder(
+  builder: (context) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: true),
+    child: child,
+  ),
+);
+
+Widget _scaled(double scale, Widget child) => Builder(
+  builder: (context) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+    child: child,
+  ),
+);
+
+double _indicatorLeft(WidgetTester tester) =>
+    tester.getTopLeft(find.byKey(brewNavIndicatorKey)).dx;
+
+double _indicatorTop(WidgetTester tester) =>
+    tester.getTopLeft(find.byKey(brewNavIndicatorKey)).dy;
+
+void main() {
+  group('BrewNavBar', () {
+    Widget bar({
+      String? selected = 'home',
+      ValueChanged<String>? onSelected,
+      VoidCallback? onLongPress,
+    }) => Align(
+      alignment: Alignment.bottomCenter,
+      child: BrewNavBar(
+        items: _items,
+        selectedId: selected,
+        onSelected: onSelected ?? (_) {},
+        onLongPress: onLongPress,
+        longPressHint: 'Edit the bar',
+      ),
+    );
+
+    testWidgets('names every entry and reports taps, the current one too', (
+      tester,
+    ) async {
+      final taps = <String>[];
+      await pumpBrew(tester, bar(onSelected: taps.add));
+      for (final item in _items) {
+        expect(find.text(item.label), findsOneWidget);
+      }
+      await tester.tap(find.text('Board'));
+      await tester.tap(find.text('Home'));
+      expect(taps, ['board', 'home']);
+    });
+
+    testWidgets('marks only the selected entry for screen readers', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpBrew(tester, bar(selected: 'tasks'));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Tasks')),
+        isSemantics(
+          label: 'Tasks',
+          isButton: true,
+          isSelected: true,
+          hasSelectedState: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          isFocusable: true,
+          hasFocusAction: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        tester
+            .getSemantics(find.bySemanticsLabel('Home'))
+            .flagsCollection
+            .isSelected,
+        isNot(Tristate.isTrue),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('marks nothing when the page is not on the bar', (
+      tester,
+    ) async {
+      await pumpBrew(tester, bar(selected: 'somewhere-else'));
+      final opacity = tester.widget<AnimatedOpacity>(
+        find.descendant(
+          of: find.byKey(brewNavIndicatorKey),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(opacity.opacity, 0);
+    });
+
+    testWidgets('the indicator slides, and a second tap redirects it', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        _Host(
+          initial: 'home',
+          builder: (selected, select) =>
+              bar(selected: selected, onSelected: select),
+        ),
+      );
+      final start = _indicatorLeft(tester);
+      await tester.tap(find.text('Spaces'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final midway = _indicatorLeft(tester);
+      expect(midway, greaterThan(start));
+
+      // Redirect while it is still moving: it carries on from where it is.
+      await tester.tap(find.text('Tasks'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        (_indicatorLeft(tester) - midway).abs(),
+        lessThan(40),
+        reason: 'no jump back to an end',
+      );
+      await tester.pumpAndSettle();
+      final slot = 400 / _items.length;
+      expect(_indicatorLeft(tester), closeTo(start + slot, 0.5));
+    });
+
+    testWidgets('reduced motion moves the indicator at once', (tester) async {
+      await pumpBrew(
+        tester,
+        _reduced(
+          _Host(
+            initial: 'home',
+            builder: (selected, select) =>
+                bar(selected: selected, onSelected: select),
+          ),
+        ),
+      );
+      final start = _indicatorLeft(tester);
+      await tester.tap(find.text('Spaces'));
+      await tester.pump();
+      expect(_indicatorLeft(tester), closeTo(start + 320, 0.5));
+    });
+
+    testWidgets('a long press on any entry edits the bar', (tester) async {
+      var edits = 0;
+      await pumpBrew(tester, bar(onLongPress: () => edits++));
+      await tester.longPress(find.text('Board'));
+      expect(edits, 1);
+    });
+
+    testWidgets('fits a 360 px phone at large text, with 48 px targets', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpBrew(tester, _scaled(2, bar()), size: const Size(360, 640));
+      expect(tester.takeException(), isNull);
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      // The label is capped, so the bar does not grow past a third of 2x.
+      expect(tester.getSize(find.byType(BrewNavBar)).height, lessThan(80));
+      handle.dispose();
+    });
+  });
+
+  group('BrewNavRail', () {
+    Widget rail({
+      String? selected = 'home',
+      ValueChanged<String>? onSelected,
+    }) => Align(
+      alignment: Alignment.centerLeft,
+      child: BrewNavRail(
+        items: _items,
+        selectedId: selected,
+        onSelected: onSelected ?? (_) {},
+        trailing: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('Account'),
+        ),
+      ),
+    );
+
+    testWidgets('shows a name under every icon', (tester) async {
+      final taps = <String>[];
+      await pumpBrew(
+        tester,
+        rail(onSelected: taps.add),
+        size: const Size(800, 900),
+      );
+      for (final item in _items) {
+        expect(find.text(item.label), findsOneWidget);
+      }
+      await tester.tap(find.text('Agents'));
+      expect(taps, ['agents']);
+      // With room to spare the trailing slot sits at the bottom.
+      expect(tester.getBottomLeft(find.text('Account')).dy, closeTo(892, 1));
+    });
+
+    testWidgets('scrolls in a short window instead of clipping', (
+      tester,
+    ) async {
+      await pumpBrew(tester, rail(), size: const Size(720, 200));
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Spaces'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Spaces'));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Scrollbar), findsOneWidget);
+    });
+
+    testWidgets('the indicator slides down to the new entry', (tester) async {
+      await pumpBrew(
+        tester,
+        _Host(
+          initial: 'home',
+          builder: (selected, select) =>
+              rail(selected: selected, onSelected: select),
+        ),
+        size: const Size(800, 900),
+      );
+      final start = _indicatorTop(tester);
+      await tester.tap(find.text('Board'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(_indicatorTop(tester), greaterThan(start));
+      await tester.pumpAndSettle();
+      expect(
+        _indicatorTop(tester),
+        closeTo(tester.getTopLeft(find.text('Board')).dy - 36, 2),
+      );
+    });
+  });
+
+  group('BrewSidebar', () {
+    const sections = [
+      BrewSidebarSection(
+        items: [BrewNavItem(id: 'home', label: 'Home', icon: Icons.home)],
+      ),
+      BrewSidebarSection(
+        label: 'Personal',
+        items: [
+          BrewNavItem(id: 'mail', label: 'Mail', icon: Icons.mail, badge: 4),
+          BrewNavItem(id: 'tasks', label: 'Tasks', icon: Icons.check),
+          BrewNavItem(id: 'trips', label: 'Trips', icon: Icons.flight),
+        ],
+      ),
+      BrewSidebarSection(
+        label: 'Build',
+        items: [
+          BrewNavItem(id: 'board', label: 'Master Board', icon: Icons.apps),
+          BrewNavItem(id: 'projects', label: 'Projects', icon: Icons.folder),
+        ],
+      ),
+    ];
+
+    Widget sidebar({String? selected = 'home', ValueChanged<String>? onTap}) =>
+        Align(
+          alignment: Alignment.centerLeft,
+          child: BrewSidebar(
+            sections: sections,
+            selectedId: selected,
+            onSelected: onTap ?? (_) {},
+            header: const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Nook'),
+            ),
+          ),
+        );
+
+    testWidgets('lists every page under plain headings', (tester) async {
+      final taps = <String>[];
+      final handle = tester.ensureSemantics();
+      await pumpBrew(
+        tester,
+        sidebar(onTap: taps.add),
+        size: const Size(1200, 800),
+      );
+      expect(find.text('Personal'), findsOneWidget);
+      expect(find.text('Build'), findsOneWidget);
+      expect(find.text('PERSONAL'), findsNothing);
+      await tester.tap(find.text('Master Board'));
+      expect(taps, ['board']);
+      expect(tester.getSemantics(find.bySemanticsLabel('Mail')).value, '4 new');
+      expect(
+        tester
+            .getSemantics(find.bySemanticsLabel('Personal'))
+            .flagsCollection
+            .isHeader,
+        isTrue,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the indicator sits on the selected row and follows it', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        _Host(
+          initial: 'home',
+          builder: (selected, select) =>
+              sidebar(selected: selected, onTap: select),
+        ),
+        size: const Size(1200, 800),
+      );
+      double rowTop(String label) => tester
+          .getTopLeft(
+            find.ancestor(of: find.text(label), matching: find.byType(InkWell)),
+          )
+          .dy;
+      expect(_indicatorTop(tester), closeTo(rowTop('Home') + 2, 0.5));
+      await tester.tap(find.text('Projects'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(_indicatorTop(tester), greaterThan(rowTop('Home') + 2));
+      expect(_indicatorTop(tester), lessThan(rowTop('Projects') + 2));
+      await tester.pumpAndSettle();
+      expect(_indicatorTop(tester), closeTo(rowTop('Projects') + 2, 0.5));
+    });
+
+    testWidgets('a short window scrolls, and the selected row is in view', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        sidebar(selected: 'projects'),
+        size: const Size(1200, 220),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final row = tester.getRect(find.text('Projects'));
+      expect(row.top, greaterThanOrEqualTo(0));
+      expect(row.bottom, lessThanOrEqualTo(220));
+      // The header stays put above the scrolling list.
+      expect(tester.getTopLeft(find.text('Nook')).dy, 16);
+    });
+
+    testWidgets('rows are 48 px tall on touch and compact with a mouse', (
+      tester,
+    ) async {
+      Future<double> rowHeight(TargetPlatform platform) async {
+        debugDefaultTargetPlatformOverride = platform;
+        await pumpBrew(tester, sidebar(), size: const Size(1200, 800));
+        await tester.pumpAndSettle();
+        final height = tester
+            .getSize(
+              find.ancestor(
+                of: find.text('Tasks'),
+                matching: find.byType(InkWell),
+              ),
+            )
+            .height;
+        debugDefaultTargetPlatformOverride = null;
+        return height;
+      }
+
+      expect(await rowHeight(TargetPlatform.android), 48);
+      expect(await rowHeight(TargetPlatform.macOS), 36);
+    });
+  });
+
+  group('BrewNavPanel', () {
+    Widget panel(bool expanded) => Align(
+      alignment: Alignment.centerLeft,
+      child: BrewNavPanel(
+        expanded: expanded,
+        rail: BrewNavRail(
+          items: _items,
+          selectedId: 'home',
+          onSelected: (_) {},
+        ),
+        sidebar: BrewSidebar(
+          sections: const [BrewSidebarSection(items: _items)],
+          selectedId: 'home',
+          onSelected: (_) {},
+        ),
+      ),
+    );
+
+    testWidgets('springs between the rail and the sidebar', (tester) async {
+      await pumpBrew(
+        tester,
+        _Host(
+          initial: 'open',
+          builder: (state, set) => Row(
+            children: [
+              panel(state == 'open'),
+              TextButton(
+                onPressed: () => set(state == 'open' ? 'closed' : 'open'),
+                child: const Text('toggle'),
+              ),
+            ],
+          ),
+        ),
+        size: const Size(1200, 800),
+      );
+      double width() => tester.getSize(find.byType(BrewNavPanel)).width;
+      expect(width(), BrewSidebar.defaultWidth);
+      expect(find.byType(BrewNavRail), findsNothing);
+
+      await tester.tap(find.text('toggle'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final closing = width();
+      expect(closing, lessThan(BrewSidebar.defaultWidth));
+      expect(closing, greaterThan(BrewNavRail.defaultWidth));
+
+      // Toggle back mid-way: it turns around from where it is.
+      await tester.tap(find.text('toggle'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect((width() - closing).abs(), lessThan(30));
+      await tester.pumpAndSettle();
+      expect(width(), BrewSidebar.defaultWidth);
+
+      await tester.tap(find.text('toggle'));
+      await tester.pumpAndSettle();
+      expect(width(), BrewNavRail.defaultWidth);
+      expect(find.byType(BrewSidebar), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('reduced motion switches at once', (tester) async {
+      await pumpBrew(
+        tester,
+        _reduced(
+          _Host(
+            initial: 'open',
+            builder: (state, set) => Row(
+              children: [
+                panel(state == 'open'),
+                TextButton(
+                  onPressed: () => set('closed'),
+                  child: const Text('toggle'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        size: const Size(1200, 800),
+      );
+      await tester.tap(find.text('toggle'));
+      await tester.pump();
+      expect(
+        tester.getSize(find.byType(BrewNavPanel)).width,
+        BrewNavRail.defaultWidth,
+      );
+    });
+  });
+
+  group('BrewBreadcrumbs', () {
+    testWidgets('only the last crumb is the heading; parents are links', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      var wentToBoard = 0;
+      await pumpBrew(
+        tester,
+        BrewPageHeader(
+          crumbs: [
+            const BrewCrumb(label: 'Build'),
+            BrewCrumb(label: 'Master Board', onTap: () => wentToBoard++),
+            const BrewCrumb(label: 'Board charts'),
+          ],
+        ),
+        size: const Size(900, 200),
+      );
+      expect(
+        tester
+            .getSemantics(find.bySemanticsLabel('Board charts'))
+            .flagsCollection
+            .isHeader,
+        isTrue,
+      );
+      expect(
+        tester
+            .getSemantics(find.bySemanticsLabel('Build'))
+            .flagsCollection
+            .isHeader,
+        isFalse,
+      );
+      await tester.tap(find.text('Master Board'));
+      expect(wentToBoard, 1);
+      handle.dispose();
+    });
+
+    testWidgets('a crumb with siblings opens a menu of them', (tester) async {
+      String? picked;
+      await pumpBrew(
+        tester,
+        BrewPageHeader(
+          crumbs: [
+            const BrewCrumb(label: 'Personal'),
+            BrewCrumb(
+              label: 'Mail',
+              options: const [
+                BrewCrumbOption(id: 'mail', label: 'Mail', selected: true),
+                BrewCrumbOption(id: 'tasks', label: 'Tasks'),
+                BrewCrumbOption(id: 'trips', label: 'Trips'),
+              ],
+              onOption: (id) => picked = id,
+            ),
+          ],
+        ),
+        size: const Size(900, 400),
+      );
+      expect(find.text('Tasks'), findsNothing);
+      await tester.tap(find.text('Mail'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      await tester.tap(find.text('Trips'));
+      await tester.pumpAndSettle();
+      expect(picked, 'trips');
+      expect(find.text('Tasks'), findsNothing);
+    });
+
+    testWidgets('a long trail folds its middle, and a narrow one fits', (
+      tester,
+    ) async {
+      String? went;
+      await pumpBrew(
+        tester,
+        BrewPageHeader(
+          maxVisibleCrumbs: 3,
+          crumbs: [
+            const BrewCrumb(label: 'Personal'),
+            BrewCrumb(label: 'Trips', onTap: () => went = 'trips'),
+            BrewCrumb(label: 'Lisbon in May', onTap: () => went = 'trip'),
+            const BrewCrumb(label: 'Import a booking confirmation'),
+          ],
+        ),
+        size: const Size(320, 300),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Trips'), findsNothing);
+      expect(find.text('Import a booking confirmation'), findsOneWidget);
+      await tester.tap(find.text('…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trips'));
+      await tester.pumpAndSettle();
+      expect(went, 'trips');
+    });
+  });
+
+  group('BrewCommandPalette', () {
+    final ran = <String>[];
+    List<BrewCommand> commands() => [
+      BrewCommand(
+        id: 'mail',
+        label: 'Mail',
+        group: 'Go to',
+        icon: Icons.mail_outline,
+        detail: 'Personal',
+        keywords: const ['gmail', 'inbox'],
+        shortcut: 'Ctrl+I',
+        onRun: () => ran.add('mail'),
+      ),
+      BrewCommand(
+        id: 'board',
+        label: 'Master Board',
+        group: 'Go to',
+        icon: Icons.apps,
+        detail: 'Build',
+        current: true,
+        onRun: () => ran.add('board'),
+      ),
+      BrewCommand(
+        id: 'charts',
+        label: 'Board charts',
+        group: 'Views',
+        icon: Icons.insights,
+        detail: 'Build · Master Board',
+        onRun: () => ran.add('charts'),
+      ),
+      BrewCommand(
+        id: 'sync',
+        label: 'Sync now',
+        group: 'Actions',
+        icon: Icons.sync,
+        onRun: () => ran.add('sync'),
+      ),
+    ];
+
+    Future<void> open(
+      WidgetTester tester, {
+      List<String> recent = const [],
+      BrewCommand? Function(String)? fallback,
+      void Function(String?)? onClosed,
+    }) async {
+      ran.clear();
+      await pumpBrew(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              autofocus: true,
+              onPressed: () async {
+                final id = await BrewCommandPalette.show(
+                  context,
+                  commands: commands(),
+                  recentIds: recent,
+                  fallback: fallback,
+                );
+                onClosed?.call(id);
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        size: const Size(900, 700),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('lists groups, with recent commands first', (tester) async {
+      await open(tester, recent: ['sync', 'gone']);
+      expect(find.text('Recent'), findsOneWidget);
+      expect(find.text('Go to'), findsOneWidget);
+      expect(find.text('Views'), findsOneWidget);
+      expect(
+        find.text('Actions'),
+        findsNothing,
+        reason: 'its only command is recent',
+      );
+      final sync = tester.getTopLeft(find.text('Sync now')).dy;
+      expect(sync, lessThan(tester.getTopLeft(find.text('Mail')).dy));
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    });
+
+    testWidgets('another word for a page finds it, and Enter opens it', (
+      tester,
+    ) async {
+      String? closedWith;
+      await open(tester, onClosed: (id) => closedWith = id);
+      await tester.enterText(find.byType(TextField), 'gmail');
+      await tester.pump();
+      expect(find.text('Mail'), findsOneWidget);
+      expect(find.text('Master Board'), findsNothing);
+      expect(find.text('Personal'), findsOneWidget, reason: 'says where it is');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(closedWith, 'mail');
+      expect(ran, ['mail']);
+      expect(find.byType(BrewCommandPalette), findsNothing);
+    });
+
+    testWidgets('arrows move the selection and it stays in range', (
+      tester,
+    ) async {
+      String? closedWith;
+      await open(tester, onClosed: (id) => closedWith = id);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(closedWith, 'sync');
+      expect(ran, ['sync']);
+    });
+
+    testWidgets('Escape closes it, runs nothing and returns focus', (
+      tester,
+    ) async {
+      String? closedWith = 'unset';
+      await open(tester, onClosed: (id) => closedWith = id);
+      await tester.enterText(find.byType(TextField), 'board');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(BrewCommandPalette), findsNothing);
+      expect(closedWith, isNull);
+      expect(ran, isEmpty);
+      final button = tester.widget<TextButton>(find.byType(TextButton));
+      expect(
+        Focus.of(tester.element(find.text('open'))).hasPrimaryFocus,
+        isTrue,
+        reason: '${button.runtimeType} should have focus again',
+      );
+    });
+
+    testWidgets('no match offers the fallback, or says so plainly', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        fallback: (query) => BrewCommand(
+          id: 'search',
+          label: 'Search everything for “$query”',
+          group: 'Search',
+          icon: Icons.search,
+          onRun: () => ran.add('search:$query'),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'zebra');
+      await tester.pump();
+      expect(find.text('Search everything for “zebra”'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(ran, ['search:zebra']);
+
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'zebra');
+      await tester.pump();
+      expect(find.text('Nothing matches “zebra”.'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byType(BrewCommandPalette), findsOneWidget);
+    });
+
+    testWidgets('a tap runs the command once', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Board charts'));
+      await tester.pumpAndSettle();
+      expect(ran, ['charts']);
+    });
+
+    test('ranking keeps a page ahead of pages that only mention it', () {
+      final found = rankBrewCommands(commands(), 'board');
+      expect([for (final c in found) c.id], ['board', 'charts']);
+      expect(rankBrewCommands(commands(), 'ctrl+i').single.id, 'mail');
+      expect(rankBrewCommands(commands(), 'board mail'), isEmpty);
+    });
+  });
+
+  group('BrewPageDirectory', () {
+    List<BrewDirectorySection> sections() => [
+      const BrewDirectorySection(
+        entries: [
+          BrewDirectoryEntry(id: 'home', label: 'Home', icon: Icons.home),
+        ],
+      ),
+      BrewDirectorySection(
+        label: 'Personal',
+        entries: [
+          for (final (id, label) in [
+            ('mail', 'Mail'),
+            ('tasks', 'Tasks'),
+            ('deliveries', 'Deliveries'),
+            ('health', 'Health'),
+            ('trips', 'Trips'),
+            ('deals', 'Deals'),
+          ])
+            BrewDirectoryEntry(
+              id: id,
+              label: label,
+              icon: Icons.circle_outlined,
+              pinnable: true,
+            ),
+        ],
+      ),
+      BrewDirectorySection(
+        label: 'Tools',
+        entries: [
+          for (final (id, label) in [
+            ('toolbox', 'Toolbox'),
+            ('helpers', 'Helpers'),
+            ('ecosystem', 'Ecosystem'),
+            ('settings', 'Settings'),
+          ])
+            BrewDirectoryEntry(
+              id: id,
+              label: label,
+              icon: Icons.circle_outlined,
+            ),
+        ],
+      ),
+    ];
+
+    testWidgets('opens on the current page and opens what is tapped', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      String? opened;
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: sections(),
+          currentId: 'settings',
+          onSelected: (id) => opened = id,
+        ),
+        size: const Size(390, 420),
+      );
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.text('Settings'));
+      expect(row.top, greaterThan(0));
+      expect(row.bottom, lessThan(420));
+      expect(
+        tester
+            .getSemantics(find.bySemanticsLabel('Settings'))
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue,
+      );
+      await tester.tap(find.text('Ecosystem'));
+      expect(opened, 'ecosystem');
+      handle.dispose();
+    });
+
+    testWidgets('typing searches with the app\'s own lookup', (tester) async {
+      String? opened;
+      String? everywhere;
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: sections(),
+          onSelected: (id) => opened = id,
+          onSearchEverywhere: (q) => everywhere = q,
+          search: (query) => query == 'gmail'
+              ? const [
+                  BrewDirectoryEntry(
+                    id: 'mail',
+                    label: 'Mail',
+                    icon: Icons.mail,
+                    detail: 'Personal',
+                  ),
+                ]
+              : const [],
+        ),
+        size: const Size(390, 700),
+      );
+      await tester.enterText(find.byType(TextField), 'gmail');
+      await tester.pump();
+      expect(find.text('Mail'), findsOneWidget);
+      expect(find.text('Personal'), findsOneWidget);
+      expect(find.text('Toolbox'), findsNothing);
+      await tester.tap(find.text('Mail'));
+      expect(opened, 'mail');
+
+      await tester.enterText(find.byType(TextField), 'zebra');
+      await tester.pump();
+      expect(find.text('No page matches “zebra”.'), findsOneWidget);
+      await tester.tap(find.text('Search everything for “zebra”'));
+      expect(everywhere, 'zebra');
+    });
+
+    testWidgets('editing the bar pins and unpins, up to the limit', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final opened = <String>[];
+      await pumpBrew(
+        tester,
+        _Host(
+          initial: 'tasks,trips',
+          builder: (state, set) {
+            final pins = state!.split(',').where((s) => s.isNotEmpty).toSet();
+            return BrewPageDirectory(
+              sections: sections(),
+              onSelected: opened.add,
+              editing: true,
+              pinnedIds: pins,
+              maxPins: 3,
+              onTogglePin: (id) {
+                final next = {...pins};
+                next.contains(id) ? next.remove(id) : next.add(id);
+                set(next.join(','));
+              },
+            );
+          },
+        ),
+        size: const Size(390, 900),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Tasks')).value,
+        'On the bar',
+      );
+      await tester.tap(find.text('Mail'));
+      await tester.pump();
+      expect(opened, isEmpty, reason: 'a tap edits the bar while editing');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Mail')).value,
+        'On the bar',
+      );
+      // Three pins: the bar is full, so another page cannot be added...
+      await tester.tap(find.text('Deals'));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Deals')).value,
+        'Not on the bar',
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Deals')).hint,
+        'The bar is full',
+      );
+      // ...until one is taken off.
+      await tester.tap(find.text('Trips'));
+      await tester.pump();
+      await tester.tap(find.text('Deals'));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Deals')).value,
+        'On the bar',
+      );
+      // A page that cannot be pinned does nothing.
+      await tester.tap(find.text('Settings'));
+      expect(opened, isEmpty);
+      handle.dispose();
+    });
+  });
+}
