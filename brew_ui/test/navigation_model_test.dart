@@ -169,6 +169,16 @@ void main() {
       );
     });
 
+    test('an ancestor link takes its ids from the current page', () {
+      final here = Uri.parse('/trips/42/import?step=2');
+      expect(index.resolve(index.page('trips.detail')!, here), '/trips/42');
+      expect(index.resolve(index.page('trips')!, here), '/trips');
+      expect(
+        index.resolve(index.page('board.charts')!, Uri.parse('/inbox')),
+        '/board?view=charts',
+      );
+    });
+
     test('siblings are the group for a destination, the parent for a view', () {
       expect(
         [for (final p in index.siblingsOf(index.page('mail')!)) p.id],
@@ -208,6 +218,9 @@ void main() {
       expect(find('  MAIL '), ['mail']);
       expect(find('dark mode'), ['settings.theme']);
       expect(find('burndown'), ['board.charts']);
+      expect(find('theme'), [
+        'settings.theme',
+      ], reason: 'another word for a page finds it like its name does');
     });
 
     test('a name that starts with the query comes first', () {

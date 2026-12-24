@@ -64,6 +64,8 @@ class BrewPageDirectory extends StatefulWidget {
     this.pinnedIds = const {},
     this.maxPins,
     this.onTogglePin,
+    this.header,
+    this.footer = const [],
     this.scrollController,
     this.style,
   });
@@ -86,6 +88,14 @@ class BrewPageDirectory extends StatefulWidget {
   final int? maxPins;
   final ValueChanged<String>? onTogglePin;
 
+  /// Shown above the search field: a title, and what goes with it. In a
+  /// short window it scrolls away with the field and the rows.
+  final Widget? header;
+
+  /// Shown after the pages while nothing is typed and the bar is not being
+  /// edited: app-wide actions such as Sign out.
+  final List<Widget> footer;
+
   /// Pass the controller of a draggable sheet so the list drags it.
   final ScrollController? scrollController;
   final BrewNavStyle? style;
@@ -99,13 +109,23 @@ class _BrewPageDirectoryState extends State<BrewPageDirectory> {
   final _currentKey = GlobalKey();
   String _query = '';
 
+  /// Whether the field stays put above the list. Set by the first layout.
+  bool? _fieldPinned;
+
+  /// The least height in which a fixed header and field still leave a
+  /// useful list under them, at normal text size.
+  static const _roomyHeight = 320.0;
+
   @override
   void initState() {
     super.initState();
     // Open on the page the person is on, not at the top of a long list.
+    // Not in a short window, where that would scroll the field out of view.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _currentKey.currentContext;
-      if (row != null) Scrollable.ensureVisible(row, alignment: 0.35);
+      if (row != null && (_fieldPinned ?? true)) {
+        Scrollable.ensureVisible(row, alignment: 0.35);
+      }
     });
   }
 
@@ -186,6 +206,7 @@ class _BrewPageDirectoryState extends State<BrewPageDirectory> {
             const SizedBox(height: 8),
           for (final entry in section.entries) _row(entry, style),
         ],
+        if (!widget.editing) ...widget.footer,
       ];
     } else if (found.isEmpty) {
       rows = [
@@ -216,66 +237,88 @@ class _BrewPageDirectoryState extends State<BrewPageDirectory> {
       ];
     }
 
+    final field = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: TextField(
+        controller: _field,
+        onChanged: (v) => setState(() => _query = v),
+        textInputAction: TextInputAction.search,
+        style: type.body,
+        decoration: InputDecoration(
+          hintText: widget.searchHint,
+          hintStyle: type.body.copyWith(color: c.textSecondary),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: c.textSecondary,
+          ),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  color: c.textSecondary,
+                  onPressed: () {
+                    _field.clear();
+                    setState(() => _query = '');
+                  },
+                ),
+          filled: true,
+          fillColor: c.surfaceMuted,
+          border: OutlineInputBorder(
+            borderRadius: context.brewShape.controlRadius,
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: context.brewShape.controlRadius,
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: context.brewShape.controlRadius,
+            borderSide: BorderSide(color: c.focusRing, width: 2),
+          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        ),
+      ),
+    );
+    final header = widget.header;
     return Material(
       type: MaterialType.transparency,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: TextField(
-              controller: _field,
-              onChanged: (v) => setState(() => _query = v),
-              textInputAction: TextInputAction.search,
-              style: type.body,
-              decoration: InputDecoration(
-                hintText: widget.searchHint,
-                hintStyle: type.body.copyWith(color: c.textSecondary),
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  size: 20,
-                  color: c.textSecondary,
-                ),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear',
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        color: c.textSecondary,
-                        onPressed: () {
-                          _field.clear();
-                          setState(() => _query = '');
-                        },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // A split screen, a phone on its side, very large text: there a
+          // fixed header and field would leave a sliver of list under them,
+          // so the whole directory scrolls as one.
+          final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
+          final pinned = constraints.maxHeight >= _roomyHeight * scale;
+          _fieldPinned = pinned;
+          return pinned
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?header,
+                    field,
+                    Expanded(
+                      child: SingleChildScrollView(
+                        controller: widget.scrollController,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: rows,
+                        ),
                       ),
-                filled: true,
-                fillColor: c.surfaceMuted,
-                border: OutlineInputBorder(
-                  borderRadius: context.brewShape.controlRadius,
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: context.brewShape.controlRadius,
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: context.brewShape.controlRadius,
-                  borderSide: BorderSide(color: c.focusRing, width: 2),
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              controller: widget.scrollController,
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: rows,
-              ),
-            ),
-          ),
-        ],
+                    ),
+                  ],
+                )
+              : SingleChildScrollView(
+                  controller: widget.scrollController,
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [?header, field, ...rows],
+                  ),
+                );
+        },
       ),
     );
   }

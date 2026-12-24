@@ -246,6 +246,8 @@ class _RailEntry extends StatelessWidget {
               child: Center(
                 child: NavBadge(
                   count: item.badge,
+                  color: style.badge,
+                  textColor: style.onBadge,
                   child: Icon(
                     selected ? item.selectedIcon ?? item.icon : item.icon,
                     size: 24,
@@ -276,7 +278,8 @@ class _RailEntry extends StatelessWidget {
 }
 
 /// A titled run of entries in a [BrewSidebar]. Leave [label] out for entries
-/// that need no heading, such as a lone Home at the top.
+/// that need no heading, such as a lone Home at the top; further down, a
+/// section without a heading is set off by a hairline.
 @immutable
 class BrewSidebarSection {
   const BrewSidebarSection({this.label, required this.items});
@@ -336,12 +339,13 @@ class _BrewSidebarState extends State<BrewSidebar>
 
   static const _topPadding = 8.0;
   static const _sectionGap = 8.0;
+  static const _ruleExtent = 9.0;
 
   /// The top of the selected row inside the list, or null when none is.
   double? _selectedTop(List<BrewSidebarSection> sections, String? id) {
     var y = _topPadding;
     for (final section in sections) {
-      if (section.label != null) y += _labelExtent;
+      y += _leadExtent(section, sections);
       for (final item in section.items) {
         if (item.id == id) return y;
         y += _rowExtent;
@@ -354,11 +358,23 @@ class _BrewSidebarState extends State<BrewSidebar>
   double get _contentHeight {
     var y = _topPadding;
     for (final section in widget.sections) {
-      if (section.label != null) y += _labelExtent;
+      y += _leadExtent(section, widget.sections);
       y += _rowExtent * section.items.length + _sectionGap;
     }
     return y;
   }
+
+  /// What sits above a section's rows: its heading, or a hairline when it
+  /// has none and is not the first, so it does not read as part of the
+  /// section before it.
+  double _leadExtent(
+    BrewSidebarSection section,
+    List<BrewSidebarSection> sections,
+  ) => section.label != null
+      ? _labelExtent
+      : identical(section, sections.first)
+      ? 0
+      : _ruleExtent;
 
   BrewNavItem? get _selectedItem {
     for (final section in widget.sections) {
@@ -484,6 +500,19 @@ class _BrewSidebarState extends State<BrewSidebar>
                           overflow: TextOverflow.ellipsis,
                           style: headingStyle,
                         ),
+                      ),
+                    ),
+                  )
+                else if (!identical(section, widget.sections.first))
+                  SizedBox(
+                    height: _ruleExtent,
+                    child: Center(
+                      child: Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 20,
+                        endIndent: 20,
+                        color: style.divider,
                       ),
                     ),
                   ),
@@ -707,8 +736,10 @@ class _BrewNavPanelState extends State<BrewNavPanel>
         final width =
             widget.railWidth + (widget.sidebarWidth - widget.railWidth) * t;
         final moving = _open.isAnimating;
-        final showRail = moving ? t < 0.5 : !widget.expanded;
-        final showSidebar = moving ? t > 0.2 : widget.expanded;
+        // Both are built for the whole move, so the one coming in can take
+        // keyboard focus from the control that started it.
+        final showRail = moving || !widget.expanded;
+        final showSidebar = moving || widget.expanded;
         return SizedBox(
           width: width,
           child: DecoratedBox(

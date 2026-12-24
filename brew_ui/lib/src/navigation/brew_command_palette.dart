@@ -71,10 +71,8 @@ List<BrewCommand> rankBrewCommands(List<BrewCommand> commands, String query) {
     );
     if (!everyWord) continue;
     final int score;
-    if (label == whole) {
+    if (label == whole || keywords.contains(whole)) {
       score = 100;
-    } else if (keywords.contains(whole)) {
-      score = 90;
     } else if (label
         .split(RegExp(r'[\s&/-]+'))
         .any((w) => w.startsWith(whole))) {

@@ -201,6 +201,24 @@ class BrewNavIndex {
     return trail;
   }
 
+  /// The link to [page] from where [current] is: a `:param` segment takes the
+  /// value [current] has in that place, so an ancestor of `/trips/42/import`
+  /// declared as `/trips/:id` becomes `/trips/42`.
+  String resolve(BrewNavPage page, Uri current) {
+    final pattern = _patterns[page.id]!.first;
+    final here = _segments(current.path);
+    final path = [
+      for (var i = 0; i < pattern.segments.length; i++)
+        pattern.segments[i].startsWith(':') && i < here.length
+            ? here[i]
+            : pattern.segments[i],
+    ];
+    return Uri(
+      path: '/${path.join('/')}',
+      queryParameters: pattern.query.isEmpty ? null : pattern.query,
+    ).toString();
+  }
+
   /// True when [uri] shows [page] or a page under it.
   bool isWithin(BrewNavPage page, Uri uri) =>
       trailFor(uri).any((p) => p.id == page.id);
@@ -263,8 +281,9 @@ class BrewNavIndex {
         return 0;
       }
     }
-    if (label == whole) return 100;
-    if (aliases.contains(whole)) return 90;
+    // Another word for a page counts like its name: "mail" should open the
+    // inbox, not only a settings page that happens to be called Mail.
+    if (label == whole || aliases.contains(whole)) return 100;
     // A word of the name counts like its start, so "board" finds Master
     // Board ahead of its own Board charts view (a destination sorts first).
     if (label.split(RegExp(r'[\s&/-]+')).any((w) => w.startsWith(whole))) {

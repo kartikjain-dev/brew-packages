@@ -211,6 +211,8 @@ class _BarEntry extends StatelessWidget {
               child: Center(
                 child: NavBadge(
                   count: item.badge,
+                  color: style.badge,
+                  textColor: style.onBadge,
                   child: Icon(
                     selected ? item.selectedIcon ?? item.icon : item.icon,
                     size: 24,

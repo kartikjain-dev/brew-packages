@@ -115,15 +115,30 @@ class _NavTapTargetState extends State<NavTapTarget> {
 
 /// A count on a navigation icon. Hidden at zero.
 class NavBadge extends StatelessWidget {
-  const NavBadge({super.key, required this.count, required this.child});
+  const NavBadge({
+    super.key,
+    required this.count,
+    required this.child,
+    this.color,
+    this.textColor,
+  });
 
   final int? count;
   final Widget child;
+
+  /// The theme's badge colours when left out.
+  final Color? color;
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
     final n = count ?? 0;
     if (n <= 0) return child;
-    return Badge(label: Text(n > 99 ? '99+' : '$n'), child: child);
+    return Badge(
+      backgroundColor: color,
+      textColor: textColor,
+      label: Text(n > 99 ? '99+' : '$n'),
+      child: child,
+    );
   }
 }

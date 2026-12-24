@@ -391,6 +391,47 @@ void main() {
       expect(await rowHeight(TargetPlatform.android), 48);
       expect(await rowHeight(TargetPlatform.macOS), 36);
     });
+
+    testWidgets('sets off a section that has no heading with a rule', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: BrewSidebar(
+            sections: [
+              BrewSidebarSection(items: [_items.first]),
+              BrewSidebarSection(label: 'Personal', items: [_items[1]]),
+              BrewSidebarSection(items: [_items[2]]),
+            ],
+            selectedId: _items[2].id,
+            onSelected: (_) {},
+          ),
+        ),
+        size: const Size(1200, 800),
+      );
+      await tester.pumpAndSettle();
+      // One rule: before the third section, not before the first.
+      final rule = find.descendant(
+        of: find.byType(BrewSidebar),
+        matching: find.byType(Divider),
+      );
+      expect(rule, findsOneWidget);
+      final above = tester.getRect(find.text(_items[1].label));
+      final below = tester.getRect(find.text(_items[2].label));
+      final at = tester.getCenter(rule).dy;
+      expect(at, greaterThan(above.bottom));
+      expect(at, lessThan(below.top));
+      // The marker still lands on the selected row, below the rule.
+      final marker = tester.getRect(
+        find.descendant(
+          of: find.byType(BrewSidebar),
+          matching: find.byKey(brewNavIndicatorKey),
+        ),
+      );
+      expect(marker.contains(below.center), isTrue);
+    });
   });
 
   group('BrewNavPanel', () {
@@ -479,6 +520,34 @@ void main() {
         tester.getSize(find.byType(BrewNavPanel)).width,
         BrewNavRail.defaultWidth,
       );
+    });
+
+    testWidgets('builds the layer coming in as soon as it starts to move', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        _Host(
+          initial: 'open',
+          builder: (state, set) => Row(
+            children: [
+              panel(state == 'open'),
+              TextButton(
+                onPressed: () => set(state == 'open' ? 'closed' : 'open'),
+                child: const Text('toggle'),
+              ),
+            ],
+          ),
+        ),
+        size: const Size(1200, 800),
+      );
+      await tester.tap(find.text('toggle'));
+      await tester.pump();
+      // An app can hand keyboard focus to a control in the rail at once.
+      expect(find.byType(BrewNavRail), findsOneWidget);
+      expect(find.byType(BrewSidebar), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byType(BrewSidebar), findsNothing);
     });
   });
 
@@ -933,6 +1002,118 @@ void main() {
       await tester.tap(find.text('Settings'));
       expect(opened, isEmpty);
       handle.dispose();
+    });
+
+    testWidgets(
+      'shows its header above the field and its footer after the pages',
+      (tester) async {
+        await pumpBrew(
+          tester,
+          BrewPageDirectory(
+            sections: sections(),
+            onSelected: (_) {},
+            header: const Text('Spaces'),
+            footer: const [Text('Sign out')],
+          ),
+          size: const Size(390, 900),
+        );
+        await tester.pumpAndSettle();
+        final field = tester.getRect(find.byType(TextField));
+        expect(
+          tester.getRect(find.text('Spaces')).bottom,
+          lessThanOrEqualTo(field.top),
+        );
+        expect(
+          tester.getRect(find.text('Sign out')).top,
+          greaterThan(tester.getRect(find.text('Settings')).bottom),
+        );
+        // Typing shows what was found, and nothing else.
+        await tester.enterText(find.byType(TextField), 'tool');
+        await tester.pumpAndSettle();
+        expect(find.text('Sign out'), findsNothing);
+        expect(find.text('Spaces'), findsOneWidget);
+      },
+    );
+
+    testWidgets('leaves the footer out while the bar is edited', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: sections(),
+          onSelected: (_) {},
+          editing: true,
+          pinnedIds: const {'mail'},
+          maxPins: 3,
+          onTogglePin: (_) {},
+          footer: const [Text('Sign out')],
+        ),
+        size: const Size(390, 900),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sign out'), findsNothing);
+    });
+
+    testWidgets('in a short window the header, field and rows scroll as one', (
+      tester,
+    ) async {
+      String? opened;
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: sections(),
+          currentId: 'settings',
+          onSelected: (id) => opened = id,
+          header: const SizedBox(height: 60, child: Text('Spaces')),
+        ),
+        size: const Size(390, 200),
+      );
+      await tester.pumpAndSettle();
+      // The field is in view on opening, not scrolled past for the current
+      // page, and one scroll view holds everything.
+      expect(find.byType(Scrollable).hitTestable(), findsWidgets);
+      expect(
+        tester.getRect(find.byType(TextField)).top,
+        greaterThanOrEqualTo(0),
+      );
+      expect(find.text('Spaces').hitTestable(), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.text('Ecosystem').hitTestable(),
+        find.byType(SingleChildScrollView),
+        const Offset(0, -80),
+      );
+      expect(find.text('Spaces').hitTestable(), findsNothing);
+      await tester.tap(find.text('Ecosystem'));
+      expect(opened, 'ecosystem');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('large text counts as a short window sooner', (tester) async {
+      await pumpBrew(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 500),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: BrewPageDirectory(
+            sections: sections(),
+            onSelected: (_) {},
+            header: const Text('Spaces'),
+          ),
+        ),
+        size: const Size(390, 500),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      // The field went with the rows: 500 px is roomy at 1x, not at 2x.
+      expect(find.byType(TextField).hitTestable(), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -50,6 +50,8 @@ class BrewNavStyle {
     required this.divider,
     required this.focusRing,
     this.decoration,
+    this.badge,
+    this.onBadge,
   });
 
   /// From the ambient theme: the page's surface, with the accent for what is
@@ -92,6 +94,12 @@ class BrewNavStyle {
   /// Replaces the plain [surface] fill: a gradient, a border, a blur's tint.
   final Decoration? decoration;
 
+  /// The count over an icon on the bar and the rail, and the number in it.
+  /// Left out, they follow the theme's badge colours. Pass a pair that keeps
+  /// 4.5:1 between them when the navigation has its own look.
+  final Color? badge;
+  final Color? onBadge;
+
   BrewNavStyle copyWith({
     Color? surface,
     Color? foreground,
@@ -102,6 +110,8 @@ class BrewNavStyle {
     Color? divider,
     Color? focusRing,
     Decoration? decoration,
+    Color? badge,
+    Color? onBadge,
   }) => BrewNavStyle(
     surface: surface ?? this.surface,
     foreground: foreground ?? this.foreground,
@@ -112,6 +122,8 @@ class BrewNavStyle {
     divider: divider ?? this.divider,
     focusRing: focusRing ?? this.focusRing,
     decoration: decoration ?? this.decoration,
+    badge: badge ?? this.badge,
+    onBadge: onBadge ?? this.onBadge,
   );
 
   /// The fill behind [item] while it is selected.
