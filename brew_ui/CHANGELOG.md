@@ -21,14 +21,18 @@ of them knows about a router, so each takes ids and callbacks.
 - `BrewCommandPalette` (`BrewCommand`, `rankBrewCommands`): arrows, Enter and
   Escape, recent commands first, and a fallback row when nothing matches.
 - `BrewPageDirectory` (`BrewDirectorySection`, `BrewDirectoryEntry`): every
-  page by section with one search field, a header and a footer, and a mode
-  that edits which pages are on the bar. In a short window it scrolls as one.
+  page by section with one search field, a header, and action rows after the
+  pages. An entry can hold the pages inside it, shown under it on request and
+  for the one in use. A mode edits which pages are on the bar. In a short
+  window it scrolls as one, and it keeps its shape while someone is typing.
 - `BrewNavStyle` and `BrewNavItem`: the colours and entries all of the above
   take. `BrewSpringValue`: a value that moves on `BrewMotion.spring` and
   carries its velocity when retargeted.
 - `BrewNavigationGallery`: the components together, for a debug route.
 - All of them snap under reduced motion, keep 48 px touch targets and take
-  no hover-only action.
+  no hover-only action. The bar's marker and the panel follow text
+  direction, and the rail, sidebar and panel grow by the screen inset beside
+  them (a camera cut-out in landscape).
 
 Changed:
 

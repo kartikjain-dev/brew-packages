@@ -73,9 +73,8 @@ List<BrewCommand> rankBrewCommands(List<BrewCommand> commands, String query) {
     final int score;
     if (label == whole || keywords.contains(whole)) {
       score = 100;
-    } else if (label
-        .split(RegExp(r'[\s&/-]+'))
-        .any((w) => w.startsWith(whole))) {
+    } else if (label.startsWith(whole) ||
+        label.split(RegExp(r'[\s&/-]+')).any((w) => w.startsWith(whole))) {
       score = 80;
     } else if (keywords.any((k) => k.startsWith(whole))) {
       score = 60;
@@ -157,6 +156,7 @@ class BrewCommandPalette extends StatefulWidget {
 
 class _BrewCommandPaletteState extends State<BrewCommandPalette> {
   final _field = TextEditingController();
+  final _fieldFocus = FocusNode();
   final _scroll = ScrollController();
   final _selectedKey = GlobalKey();
   String _query = '';
@@ -193,6 +193,7 @@ class _BrewCommandPaletteState extends State<BrewCommandPalette> {
   @override
   void dispose() {
     _field.dispose();
+    _fieldFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -225,6 +226,29 @@ class _BrewCommandPaletteState extends State<BrewCommandPalette> {
     Navigator.of(context).pop(command);
   }
 
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _move(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _move(-1);
+      return KeyEventResult.handled;
+    }
+    // Enter runs the selected command only from the field. On a button
+    // reached with Tab it presses that button.
+    final enter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (enter && _fieldFocus.hasFocus) {
+      if (event is KeyDownEvent) _runSelected();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _runSelected() {
     final rows = _rows;
     if (rows.isEmpty) return;
@@ -246,7 +270,9 @@ class _BrewCommandPaletteState extends State<BrewCommandPalette> {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                'Nothing matches “${_query.trim()}”.',
+                searching
+                    ? 'Nothing matches “${_query.trim()}”.'
+                    : 'No commands.',
                 style: type.bodySmall,
               ),
             ),
@@ -289,13 +315,10 @@ class _BrewCommandPaletteState extends State<BrewCommandPalette> {
             ),
           );
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(1),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(-1),
-        const SingleActivator(LogicalKeyboardKey.enter): _runSelected,
-        const SingleActivator(LogicalKeyboardKey.numpadEnter): _runSelected,
-      },
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
       child: Dialog(
         alignment: Alignment.topCenter,
         insetPadding: const EdgeInsets.fromLTRB(16, 72, 16, 24),
@@ -316,6 +339,7 @@ class _BrewCommandPaletteState extends State<BrewCommandPalette> {
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                 child: TextField(
                   controller: _field,
+                  focusNode: _fieldFocus,
                   autofocus: true,
                   onChanged: _setQuery,
                   onSubmitted: (_) => _runSelected(),

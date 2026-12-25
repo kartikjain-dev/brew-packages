@@ -27,6 +27,23 @@ Widget _surface(BuildContext context, BrewNavStyle style, Widget child) {
   );
 }
 
+/// The safe-area inset on the screen edge the panel sits against: a notch or
+/// a camera cut-out in landscape. The panel grows by it, so the entries keep
+/// their full width beside it.
+double _edgeInset(BuildContext context) {
+  final padding = MediaQuery.paddingOf(context);
+  return Directionality.of(context) == TextDirection.rtl
+      ? padding.right
+      : padding.left;
+}
+
+/// Clear of the insets on the panel's own edges. The edge facing the page is
+/// left alone: the page handles its own.
+Widget _safe(BuildContext context, Widget child) {
+  final rtl = Directionality.of(context) == TextDirection.rtl;
+  return SafeArea(left: !rtl, right: rtl, child: child);
+}
+
 /// The narrow strip of a tablet layout, and of a collapsed sidebar: an icon
 /// with its name underneath for each place, so nothing depends on a hover.
 ///
@@ -57,7 +74,8 @@ class BrewNavRail extends StatefulWidget {
   /// Called for every tap, including one on the selected entry.
   final ValueChanged<String> onSelected;
 
-  /// Above the entries and fixed: the app mark, a search button.
+  /// Above the entries: the app mark, a search button. It scrolls with
+  /// them when the window is too short for the whole rail.
   final Widget? leading;
 
   /// Below the entries: the account, a way to expand.
@@ -168,36 +186,34 @@ class _BrewNavRailState extends State<BrewNavRail>
     );
 
     return SizedBox(
-      width: widget.width,
+      width: widget.width + _edgeInset(context),
       child: _surface(
         context,
         style,
-        SafeArea(
-          right: false,
-          child: Column(
-            children: [
-              ?widget.leading,
-              Expanded(
-                child: Scrollbar(
-                  controller: _scroll,
-                  thumbVisibility: true,
-                  child: CustomScrollView(
-                    controller: _scroll,
-                    slivers: [
-                      SliverToBoxAdapter(child: entries),
-                      if (widget.trailing != null)
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: widget.trailing,
-                          ),
-                        ),
-                    ],
+        _safe(
+          context,
+          // One scroll view for everything: a short window (a phone on its
+          // side, a split screen) moves the whole rail, so what is above the
+          // entries never squeezes them into a sliver.
+          Scrollbar(
+            controller: _scroll,
+            thumbVisibility: true,
+            child: CustomScrollView(
+              controller: _scroll,
+              slivers: [
+                if (widget.leading != null)
+                  SliverToBoxAdapter(child: widget.leading),
+                SliverToBoxAdapter(child: entries),
+                if (widget.trailing != null)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: widget.trailing,
+                    ),
                   ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -332,6 +348,7 @@ class _BrewSidebarState extends State<BrewSidebar>
   final _scroll = ScrollController();
   late final BrewSpringValue _offset = BrewSpringValue(vsync: this);
   bool _placed = false;
+  double? _placedTop;
 
   // Set in build, read after it to place the indicator and keep it in view.
   double _rowExtent = 0;
@@ -387,7 +404,12 @@ class _BrewSidebarState extends State<BrewSidebar>
 
   void _place({required bool animate}) {
     final top = _selectedTop(widget.sections, widget.selectedId);
-    if (top == null) return;
+    _placedTop = top;
+    if (top == null) {
+      // Nothing is selected, so the marker has nowhere to slide from next.
+      _placed = false;
+      return;
+    }
     _offset.moveTo(top, animate: animate && _placed);
     _placed = true;
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(top, animate));
@@ -419,8 +441,11 @@ class _BrewSidebarState extends State<BrewSidebar>
   @override
   void didUpdateWidget(BrewSidebar old) {
     super.didUpdateWidget(old);
+    // Only when the selected row is a different one or has moved. A rebuild
+    // with the same rows (a count changing) must not pull the list back to it
+    // after the person scrolled away.
     if (old.selectedId != widget.selectedId ||
-        old.sections != widget.sections) {
+        _selectedTop(widget.sections, widget.selectedId) != _placedTop) {
       // Extents are from the last build; text scale rarely changes with it.
       _place(animate: !BrewMotion.reduced(context));
     }
@@ -537,13 +562,13 @@ class _BrewSidebarState extends State<BrewSidebar>
     );
 
     return SizedBox(
-      width: widget.width,
+      width: widget.width + _edgeInset(context),
       child: _surface(
         context,
         style,
-        SafeArea(
-          right: false,
-          child: Column(
+        _safe(
+          context,
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ?widget.header,
@@ -657,6 +682,10 @@ class _SidebarRow extends StatelessWidget {
 /// without a jump. Neither child reflows while the width changes: the rail
 /// fades out as the sidebar fades in behind the moving edge. Under reduced
 /// motion the switch is instant.
+///
+/// Only the layer that is staying takes focus and pointer events. A control
+/// in one layer that toggles the panel loses focus as its layer leaves, so
+/// an app that offers one in each should move focus to the other itself.
 class BrewNavPanel extends StatefulWidget {
   const BrewNavPanel({
     super.key,
@@ -708,23 +737,31 @@ class _BrewNavPanelState extends State<BrewNavPanel>
     super.dispose();
   }
 
-  Widget _layer(Widget child, double width, double opacity, bool live) =>
-      Positioned(
-        top: 0,
-        bottom: 0,
-        left: 0,
-        width: width,
-        child: IgnorePointer(
-          ignoring: !live,
-          child: ExcludeFocus(
-            excluding: !live,
-            child: ExcludeSemantics(
-              excluding: !live,
-              child: Opacity(opacity: opacity, child: child),
-            ),
-          ),
+  // Keyed, so a layer leaving the stack never hands its place (and with it
+  // the other's scroll position and focus) to the one that stays.
+  Widget _layer(
+    Key key,
+    Widget child,
+    double width,
+    double opacity,
+    bool live,
+  ) => PositionedDirectional(
+    key: key,
+    top: 0,
+    bottom: 0,
+    start: 0,
+    width: width,
+    child: IgnorePointer(
+      ignoring: !live,
+      child: ExcludeFocus(
+        excluding: !live,
+        child: ExcludeSemantics(
+          excluding: !live,
+          child: Opacity(opacity: opacity, child: child),
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -733,8 +770,10 @@ class _BrewNavPanelState extends State<BrewNavPanel>
       animation: _open.animation,
       builder: (context, _) {
         final t = _open.value.clamp(0.0, 1.0);
-        final width =
-            widget.railWidth + (widget.sidebarWidth - widget.railWidth) * t;
+        final inset = _edgeInset(context);
+        final railWidth = widget.railWidth + inset;
+        final sidebarWidth = widget.sidebarWidth + inset;
+        final width = railWidth + (sidebarWidth - railWidth) * t;
         final moving = _open.isAnimating;
         // Both are built for the whole move, so the one coming in can take
         // keyboard focus from the control that started it.
@@ -750,15 +789,17 @@ class _BrewNavPanelState extends State<BrewNavPanel>
                   children: [
                     if (showSidebar)
                       _layer(
+                        const ValueKey('sidebar'),
                         widget.sidebar,
-                        widget.sidebarWidth,
+                        sidebarWidth,
                         moving ? ((t - 0.2) / 0.8).clamp(0.0, 1.0) : 1,
                         widget.expanded,
                       ),
                     if (showRail)
                       _layer(
+                        const ValueKey('rail'),
                         widget.rail,
-                        widget.railWidth,
+                        railWidth,
                         moving ? (1 - t / 0.5).clamp(0.0, 1.0) : 1,
                         !widget.expanded,
                       ),

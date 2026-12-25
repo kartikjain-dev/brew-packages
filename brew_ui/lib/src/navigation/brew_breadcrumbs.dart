@@ -83,12 +83,15 @@ class BrewBreadcrumbs extends StatelessWidget {
       color: style.foreground,
     );
 
+    // The first step and the current page always show; the fold takes one of
+    // the places between them.
+    final tail = maxVisible > 2 ? maxVisible - 2 : 1;
     final folded = crumbs.length > maxVisible
-        ? crumbs.sublist(1, crumbs.length - (maxVisible - 2))
+        ? crumbs.sublist(1, crumbs.length - tail)
         : const <BrewCrumb>[];
     final shown = folded.isEmpty
         ? crumbs
-        : [crumbs.first, ...crumbs.sublist(crumbs.length - (maxVisible - 2))];
+        : [crumbs.first, ...crumbs.sublist(crumbs.length - tail)];
     final minTarget = brewTouchFirst(context) ? 48.0 : 32.0;
 
     return Semantics(
@@ -279,6 +282,8 @@ class _Crumb extends StatelessWidget {
           constraints: BoxConstraints(minHeight: minHeight),
           child: NavTapTarget(
             label: crumb.label,
+            // Still the page's heading when it opens a menu.
+            header: current,
             hint: current ? 'Current page. Shows related pages' : null,
             value: current ? null : 'Shows related pages',
             onTap: () =>

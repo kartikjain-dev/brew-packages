@@ -179,6 +179,28 @@ void main() {
       );
     });
 
+    test('a link whose id the current page cannot supply has no address', () {
+      final detail = index.page('trips.detail')!;
+      // Nothing in the place of the id.
+      expect(index.resolve(detail, Uri.parse('/trips')), isNull);
+      // Something there, but it is not a trip.
+      expect(index.resolve(detail, Uri.parse('/board/US-12')), isNull);
+      expect(index.resolve(detail, Uri.parse('/trips/42')), '/trips/42');
+    });
+
+    test('a page cannot be its own ancestor', () {
+      expect(
+        () => BrewNavIndex(
+          groups: const [],
+          pages: const [
+            BrewNavPage(id: 'a', label: 'A', location: '/a', parentId: 'b'),
+            BrewNavPage(id: 'b', label: 'B', location: '/b', parentId: 'a'),
+          ],
+        ),
+        throwsAssertionError,
+      );
+    });
+
     test('siblings are the group for a destination, the parent for a view', () {
       expect(
         [for (final p in index.siblingsOf(index.page('mail')!)) p.id],
@@ -226,6 +248,27 @@ void main() {
     test('a name that starts with the query comes first', () {
       expect(find('board'), ['board', 'board.charts']);
       expect(find('set').first, 'settings');
+    });
+
+    test('the start of a name counts across its words', () {
+      final pages = BrewNavIndex(
+        groups: const [],
+        pages: const [
+          BrewNavPage(
+            id: 'plans',
+            label: 'Plans',
+            location: '/plans',
+            aliases: ['master builder'],
+          ),
+          BrewNavPage(id: 'board', label: 'Master Board', location: '/board'),
+        ],
+      );
+      // "master b" starts the second page's name; for the first it only
+      // starts another word for it.
+      expect(
+        [for (final hit in pages.search('master b')) hit.page.id],
+        ['board', 'plans'],
+      );
     });
 
     test('views and settings are found, detail pages are not', () {

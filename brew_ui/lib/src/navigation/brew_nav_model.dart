@@ -119,6 +119,16 @@ class BrewNavIndex {
         for (final l in p.alsoMatches) _Pattern.parse(l),
       ];
     }
+    assert(() {
+      // A page that is its own ancestor would never reach a destination.
+      for (final p in pages) {
+        final seen = <String>{p.id};
+        for (var id = p.parentId; id != null; id = _byId[id]?.parentId) {
+          if (!seen.add(id)) return false;
+        }
+      }
+      return true;
+    }(), 'A page is its own ancestor.');
   }
 
   final List<BrewNavGroup> groups;
@@ -162,7 +172,8 @@ class BrewNavIndex {
   ];
 
   /// The pages [page] can be swapped for: the destinations of its group, or
-  /// the listed pages under the same parent. Includes [page] itself.
+  /// the listed pages under the same parent. Includes [page] itself when it
+  /// is listed, so not for a detail page.
   List<BrewNavPage> siblingsOf(BrewNavPage page) {
     if (page.parentId != null) return childrenOf(page.parentId!);
     final group = page.groupId;
@@ -204,15 +215,25 @@ class BrewNavIndex {
   /// The link to [page] from where [current] is: a `:param` segment takes the
   /// value [current] has in that place, so an ancestor of `/trips/42/import`
   /// declared as `/trips/:id` becomes `/trips/42`.
-  String resolve(BrewNavPage page, Uri current) {
+  ///
+  /// Null when [current] has no value for one: `/board/US-12` does not say
+  /// which trip `/trips/:id` means, and `/trips` names none.
+  String? resolve(BrewNavPage page, Uri current) {
     final pattern = _patterns[page.id]!.first;
     final here = _segments(current.path);
-    final path = [
-      for (var i = 0; i < pattern.segments.length; i++)
-        pattern.segments[i].startsWith(':') && i < here.length
-            ? here[i]
-            : pattern.segments[i],
-    ];
+    final path = <String>[];
+    // Whether the address agrees with the pattern on every fixed part so far.
+    var agrees = true;
+    for (var i = 0; i < pattern.segments.length; i++) {
+      final segment = pattern.segments[i];
+      if (!segment.startsWith(':')) {
+        agrees = agrees && i < here.length && here[i] == segment;
+        path.add(segment);
+        continue;
+      }
+      if (!agrees || i >= here.length) return null;
+      path.add(here[i]);
+    }
     return Uri(
       path: '/${path.join('/')}',
       queryParameters: pattern.query.isEmpty ? null : pattern.query,
@@ -286,7 +307,8 @@ class BrewNavIndex {
     if (label == whole || aliases.contains(whole)) return 100;
     // A word of the name counts like its start, so "board" finds Master
     // Board ahead of its own Board charts view (a destination sorts first).
-    if (label.split(RegExp(r'[\s&/-]+')).any((w) => w.startsWith(whole))) {
+    if (label.startsWith(whole) ||
+        label.split(RegExp(r'[\s&/-]+')).any((w) => w.startsWith(whole))) {
       return 80;
     }
     if (aliases.any((a) => a.startsWith(whole))) return 60;

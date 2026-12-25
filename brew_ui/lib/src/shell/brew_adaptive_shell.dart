@@ -102,8 +102,17 @@ class BrewAdaptiveShell extends StatelessWidget {
               sections: [BrewSidebarSection(items: items)],
               selectedId: '$selectedIndex',
               onSelected: select,
-              header: railLeading,
-              footer: railTrailing,
+              // Centred at their own size, as on the rail, not stretched
+              // across the sidebar.
+              header: railLeading == null
+                  ? null
+                  : Center(heightFactor: 1, child: railLeading),
+              footer: railTrailing == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Center(heightFactor: 1, child: railTrailing),
+                    ),
               style: style,
             )
           : BrewNavRail(

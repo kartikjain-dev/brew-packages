@@ -183,6 +183,31 @@ void main() {
       expect(edits, 1);
     });
 
+    testWidgets('in right-to-left the marker is under the selected entry', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: BrewNavBar(
+              items: _items,
+              selectedId: 'home',
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final marker = tester.getRect(find.byKey(brewNavIndicatorKey));
+      final entry = tester.getRect(find.text('Home'));
+      // The first entry is on the right, and the marker is with it.
+      expect(entry.center.dx, greaterThan(300));
+      expect((marker.center.dx - entry.center.dx).abs(), lessThan(1));
+    });
+
     testWidgets('fits a 360 px phone at large text, with 48 px targets', (
       tester,
     ) async {
@@ -240,6 +265,39 @@ void main() {
       await tester.tap(find.text('Spaces'));
       expect(tester.takeException(), isNull);
       expect(find.byType(Scrollbar), findsOneWidget);
+    });
+
+    testWidgets('grows by the screen inset beside it, so entries keep their '
+        'width', (tester) async {
+      await pumpBrew(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(900, 400),
+            padding: EdgeInsets.only(left: 50),
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: BrewNavRail(
+              items: _items,
+              selectedId: 'home',
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+        size: const Size(900, 400),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(BrewNavRail)).width,
+        BrewNavRail.defaultWidth + 50,
+      );
+      // Centred in the part that is clear of the inset.
+      expect(
+        tester.getRect(find.byKey(brewNavIndicatorKey)).center.dx,
+        50 + BrewNavRail.defaultWidth / 2,
+      );
+      expect(tester.getRect(find.text('Home')).left, greaterThanOrEqualTo(50));
     });
 
     testWidgets('the indicator slides down to the new entry', (tester) async {
@@ -362,11 +420,69 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      // In view and not under the header: it can be tapped where it is.
+      expect(find.text('Projects').hitTestable(), findsOneWidget);
       final row = tester.getRect(find.text('Projects'));
-      expect(row.top, greaterThanOrEqualTo(0));
+      expect(row.top, greaterThan(tester.getRect(find.text('Nook')).bottom));
       expect(row.bottom, lessThanOrEqualTo(220));
       // The header stays put above the scrolling list.
       expect(tester.getTopLeft(find.text('Nook')).dy, 16);
+    });
+
+    testWidgets('a rebuild with the same rows leaves the scroll where it was', (
+      tester,
+    ) async {
+      late StateSetter rebuild;
+      var badge = 4;
+      await pumpBrew(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: BrewSidebar(
+                // A new list each time, as an app building it inline does.
+                sections: [
+                  for (final section in sections)
+                    BrewSidebarSection(
+                      label: section.label,
+                      items: [
+                        for (final item in section.items)
+                          BrewNavItem(
+                            id: item.id,
+                            label: item.label,
+                            icon: item.icon,
+                            badge: item.id == 'mail' ? badge : null,
+                          ),
+                      ],
+                    ),
+                ],
+                selectedId: 'projects',
+                onSelected: (_) {},
+              ),
+            );
+          },
+        ),
+        size: const Size(1200, 220),
+      );
+      await tester.pumpAndSettle();
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(BrewSidebar),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      // It opened on the selected row, further down.
+      expect(position.pixels, greaterThan(0));
+      position.jumpTo(0);
+      await tester.pump();
+      rebuild(() => badge = 5);
+      await tester.pumpAndSettle();
+      expect(find.text('5'), findsOneWidget);
+      expect(position.pixels, 0);
     });
 
     testWidgets('rows are 48 px tall on touch and compact with a mouse', (
@@ -495,6 +611,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('each layer keeps its state through a collapse and back', (
+      tester,
+    ) async {
+      const size = Size(1200, 700);
+      await pumpBrew(tester, panel(true), size: size);
+      await tester.pumpAndSettle();
+      final sidebar = tester.state(find.byType(BrewSidebar));
+      await pumpBrew(tester, panel(false), size: size);
+      await tester.pump();
+      final rail = tester.state(find.byType(BrewNavRail));
+      expect(tester.state(find.byType(BrewSidebar)), same(sidebar));
+      await tester.pumpAndSettle();
+      // The rail that came in is the one that stays: what took focus in it
+      // while it moved still has it.
+      expect(tester.state(find.byType(BrewNavRail)), same(rail));
+      await pumpBrew(tester, panel(true), size: size);
+      await tester.pump();
+      expect(tester.state(find.byType(BrewNavRail)), same(rail));
+      await tester.pumpAndSettle();
+      expect(find.byType(BrewNavRail), findsNothing);
+    });
+
     testWidgets('reduced motion switches at once', (tester) async {
       await pumpBrew(
         tester,
@@ -615,6 +753,95 @@ void main() {
       await tester.pumpAndSettle();
       expect(picked, 'trips');
       expect(find.text('Tasks'), findsNothing);
+    });
+
+    testWidgets('the current page is the heading even when it opens a menu', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpBrew(
+        tester,
+        BrewPageHeader(
+          crumbs: [
+            BrewCrumb(label: 'Settings', onTap: () {}),
+            BrewCrumb(
+              label: 'Mail',
+              options: const [
+                BrewCrumbOption(id: 'look', label: 'Appearance'),
+                BrewCrumbOption(id: 'mail', label: 'Mail', selected: true),
+              ],
+              onOption: (_) {},
+            ),
+          ],
+        ),
+        size: const Size(900, 200),
+      );
+      final node = tester.getSemantics(find.bySemanticsLabel('Mail'));
+      expect(node.flagsCollection.isHeader, isTrue);
+      expect(node.flagsCollection.isButton, isTrue);
+      handle.dispose();
+    });
+
+    testWidgets(
+      'Escape closes a crumb\'s menu and focus returns to the crumb',
+      (tester) async {
+        await pumpBrew(
+          tester,
+          BrewPageHeader(
+            crumbs: [
+              BrewCrumb(label: 'Settings', onTap: () {}),
+              BrewCrumb(
+                label: 'Mail',
+                options: const [
+                  BrewCrumbOption(id: 'look', label: 'Appearance'),
+                  BrewCrumbOption(id: 'mail', label: 'Mail', selected: true),
+                ],
+                onOption: (_) {},
+              ),
+            ],
+          ),
+          size: const Size(900, 200),
+        );
+        // Tab to the second crumb, open its menu from the keyboard.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final crumb = FocusManager.instance.primaryFocus;
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text('Appearance'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Appearance'), findsNothing);
+        expect(FocusManager.instance.primaryFocus, same(crumb));
+      },
+    );
+
+    testWidgets('at its tightest it still shows the first step and the page', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: BrewBreadcrumbs(
+            maxVisible: 2,
+            crumbs: [
+              BrewCrumb(label: 'Trips', onTap: () {}),
+              BrewCrumb(label: 'Lisbon', onTap: () {}),
+              const BrewCrumb(label: 'Import'),
+            ],
+          ),
+        ),
+        size: const Size(900, 200),
+      );
+      expect(find.text('Trips'), findsOneWidget);
+      expect(find.text('Import'), findsOneWidget);
+      expect(find.text('Lisbon'), findsNothing);
+      // The step between them is in the fold.
+      await tester.tap(find.text('…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lisbon'), findsOneWidget);
     });
 
     testWidgets('a long trail folds its middle, and a narrow one fits', (
@@ -814,11 +1041,41 @@ void main() {
       expect(find.byType(BrewCommandPalette), findsOneWidget);
     });
 
-    testWidgets('a tap runs the command once', (tester) async {
-      await open(tester);
+    testWidgets('a tap runs the command once, after the palette has closed', (
+      tester,
+    ) async {
+      await open(tester, onClosed: (id) => ran.add('closed $id'));
       await tester.tap(find.text('Board charts'));
       await tester.pumpAndSettle();
-      expect(ran, ['charts']);
+      expect(ran, ['closed charts', 'charts']);
+    });
+
+    testWidgets('Enter on a button reached with Tab presses that button', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'mail');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      // Clear was pressed: nothing ran and the palette is still open.
+      expect(ran, isEmpty);
+      expect(find.byType(BrewCommandPalette), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+    });
+
+    testWidgets('with no commands it says so', (tester) async {
+      await pumpBrew(
+        tester,
+        const BrewCommandPalette(commands: []),
+        size: const Size(900, 700),
+      );
+      expect(find.text('No commands.'), findsOneWidget);
     });
 
     test('ranking keeps a page ahead of pages that only mention it', () {
@@ -1005,15 +1262,23 @@ void main() {
     });
 
     testWidgets(
-      'shows its header above the field and its footer after the pages',
+      'shows its header above the field and its actions after the pages',
       (tester) async {
+        String? acted;
         await pumpBrew(
           tester,
           BrewPageDirectory(
             sections: sections(),
             onSelected: (_) {},
             header: const Text('Spaces'),
-            footer: const [Text('Sign out')],
+            actions: const [
+              BrewDirectoryEntry(
+                id: 'signout',
+                label: 'Sign out',
+                icon: Icons.logout,
+              ),
+            ],
+            onAction: (id) => acted = id,
           ),
           size: const Size(390, 900),
         );
@@ -1027,6 +1292,9 @@ void main() {
           tester.getRect(find.text('Sign out')).top,
           greaterThan(tester.getRect(find.text('Settings')).bottom),
         );
+        await tester.ensureVisible(find.text('Sign out'));
+        await tester.tap(find.text('Sign out'));
+        expect(acted, 'signout');
         // Typing shows what was found, and nothing else.
         await tester.enterText(find.byType(TextField), 'tool');
         await tester.pumpAndSettle();
@@ -1035,7 +1303,7 @@ void main() {
       },
     );
 
-    testWidgets('leaves the footer out while the bar is edited', (
+    testWidgets('leaves the actions out while the bar is edited', (
       tester,
     ) async {
       await pumpBrew(
@@ -1047,12 +1315,218 @@ void main() {
           pinnedIds: const {'mail'},
           maxPins: 3,
           onTogglePin: (_) {},
-          footer: const [Text('Sign out')],
+          actions: const [
+            BrewDirectoryEntry(
+              id: 'signout',
+              label: 'Sign out',
+              icon: Icons.logout,
+            ),
+          ],
         ),
         size: const Size(390, 900),
       );
       await tester.pumpAndSettle();
       expect(find.text('Sign out'), findsNothing);
+    });
+
+    testWidgets('the field keeps its focus when the keyboard makes the window '
+        'short', (tester) async {
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: sections(),
+          onSelected: (_) {},
+          header: const Text('Spaces'),
+        ),
+        size: const Size(390, 700),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      final field = tester.state<EditableTextState>(find.byType(EditableText));
+      expect(field.widget.focusNode.hasFocus, isTrue);
+      // The keyboard takes most of the height.
+      tester.view.physicalSize = const Size(390, 260);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.state<EditableTextState>(find.byType(EditableText)),
+        same(field),
+      );
+      expect(field.widget.focusNode.hasFocus, isTrue);
+      await tester.enterText(find.byType(TextField), 'tool');
+      await tester.pumpAndSettle();
+      expect(find.text('Toolbox'), findsOneWidget);
+      expect(find.text('Mail'), findsNothing);
+    });
+
+    testWidgets('what was typed survives the window changing shape', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(sections: sections(), onSelected: (_) {}),
+        size: const Size(390, 700),
+      );
+      await tester.enterText(find.byType(TextField), 'tool');
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      // Short enough to scroll as one, with nobody typing.
+      tester.view.physicalSize = const Size(390, 200);
+      await tester.pumpAndSettle();
+      expect(find.byType(SingleChildScrollView), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'tool',
+      );
+      expect(find.text('Toolbox'), findsOneWidget);
+    });
+
+    testWidgets('a page listed in two sections is fine as the current one', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: [
+            const BrewDirectorySection(
+              label: 'On the bar',
+              entries: [
+                BrewDirectoryEntry(id: 'mail', label: 'Mail', icon: Icons.mail),
+              ],
+            ),
+            ...sections(),
+          ],
+          currentId: 'mail',
+          onSelected: (_) {},
+        ),
+        size: const Size(390, 900),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Mail'), findsNWidgets(2));
+    });
+
+    testWidgets('a pin stored for a page that is not listed takes no place', (
+      tester,
+    ) async {
+      final toggled = <String>[];
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: sections(),
+          onSelected: (_) {},
+          editing: true,
+          // Two of the three are for pages that have been switched off.
+          pinnedIds: const {'mail', 'retired', 'also-retired'},
+          maxPins: 3,
+          onTogglePin: toggled.add,
+        ),
+        size: const Size(390, 900),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tasks'));
+      expect(toggled, ['tasks']);
+    });
+
+    testWidgets('pages inside a page show under it when asked, and for the '
+        'one the person is on', (tester) async {
+      final opened = <String>[];
+      Widget directory(String current) => BrewPageDirectory(
+        key: ValueKey(current),
+        sections: const [
+          BrewDirectorySection(
+            label: 'Build',
+            entries: [
+              BrewDirectoryEntry(
+                id: 'board',
+                label: 'Master Board',
+                icon: Icons.apps,
+                pinnable: true,
+                children: [
+                  BrewDirectoryEntry(
+                    id: 'board.charts',
+                    label: 'Charts',
+                    icon: Icons.insights,
+                  ),
+                ],
+              ),
+              BrewDirectoryEntry(
+                id: 'projects',
+                label: 'Projects',
+                icon: Icons.folder,
+              ),
+            ],
+          ),
+        ],
+        currentId: current,
+        onSelected: opened.add,
+      );
+      await pumpBrew(tester, directory('projects'), size: const Size(390, 700));
+      await tester.pumpAndSettle();
+      expect(find.text('Charts'), findsNothing);
+      // Only a page with pages inside has the control.
+      expect(find.byTooltip('Show the pages in Projects'), findsNothing);
+      await tester.tap(find.byTooltip('Show the pages in Master Board'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Charts'));
+      expect(opened, ['board.charts']);
+      await tester.tap(find.byTooltip('Hide the pages in Master Board'));
+      await tester.pumpAndSettle();
+      expect(find.text('Charts'), findsNothing);
+      // Typing finds an inner page without opening anything.
+      await tester.enterText(find.byType(TextField), 'chart');
+      await tester.pumpAndSettle();
+      expect(find.text('Charts'), findsOneWidget);
+
+      // On an inner page, its parent starts open.
+      await pumpBrew(
+        tester,
+        directory('board.charts'),
+        size: const Size(390, 700),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Charts'), findsOneWidget);
+      expect(find.byTooltip('Hide the pages in Master Board'), findsOneWidget);
+    });
+
+    testWidgets('editing the bar hides inner pages and their control', (
+      tester,
+    ) async {
+      await pumpBrew(
+        tester,
+        BrewPageDirectory(
+          sections: const [
+            BrewDirectorySection(
+              entries: [
+                BrewDirectoryEntry(
+                  id: 'board',
+                  label: 'Master Board',
+                  icon: Icons.apps,
+                  pinnable: true,
+                  children: [
+                    BrewDirectoryEntry(
+                      id: 'board.charts',
+                      label: 'Charts',
+                      icon: Icons.insights,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+          currentId: 'board.charts',
+          onSelected: (_) {},
+          editing: true,
+          maxPins: 3,
+          onTogglePin: (_) {},
+        ),
+        size: const Size(390, 700),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Charts'), findsNothing);
+      expect(find.byTooltip('Hide the pages in Master Board'), findsNothing);
     });
 
     testWidgets('in a short window the header, field and rows scroll as one', (
@@ -1072,7 +1546,7 @@ void main() {
       await tester.pumpAndSettle();
       // The field is in view on opening, not scrolled past for the current
       // page, and one scroll view holds everything.
-      expect(find.byType(Scrollable).hitTestable(), findsWidgets);
+      expect(find.byType(SingleChildScrollView), findsOneWidget);
       expect(
         tester.getRect(find.byType(TextField)).top,
         greaterThanOrEqualTo(0),

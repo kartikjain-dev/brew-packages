@@ -112,9 +112,11 @@ class _BrewNavBarState extends State<BrewNavBar>
                   children: [
                     AnimatedBuilder(
                       animation: _position.animation,
-                      builder: (context, child) => Positioned(
+                      // From the start edge, as the row of entries is laid
+                      // out, so it is under the right one in right-to-left.
+                      builder: (context, child) => PositionedDirectional(
                         key: brewNavIndicatorKey,
-                        left: (_position.value + 0.5) * slot - _pill.width / 2,
+                        start: (_position.value + 0.5) * slot - _pill.width / 2,
                         top: 8,
                         width: _pill.width,
                         height: _pill.height,

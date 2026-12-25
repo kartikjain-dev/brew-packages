@@ -16,6 +16,7 @@ class NavTapTarget extends StatefulWidget {
     this.onLongPress,
     this.longPressHint,
     this.selected,
+    this.header = false,
     this.hint,
     this.value,
     this.borderRadius = const BorderRadius.all(Radius.circular(10)),
@@ -30,6 +31,9 @@ class NavTapTarget extends StatefulWidget {
   final String? hint;
   final String? value;
   final bool? selected;
+
+  /// A heading as well as a button: a page title that opens a menu.
+  final bool header;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final String? longPressHint;
@@ -73,6 +77,7 @@ class _NavTapTargetState extends State<NavTapTarget> {
       button: true,
       enabled: widget.onTap != null,
       selected: widget.selected,
+      header: widget.header,
       label: widget.label,
       hint: widget.hint,
       value: widget.value,
