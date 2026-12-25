@@ -94,27 +94,68 @@ class BrewBreadcrumbs extends StatelessWidget {
         : [crumbs.first, ...crumbs.sublist(crumbs.length - tail)];
     final minTarget = brewTouchFirst(context) ? 48.0 : 32.0;
 
+    // Narrower forms of the same trail, tried in turn when the one above
+    // would cut the current page's name short: every step between the first
+    // and the current folded, then every parent folded. The page's own name
+    // is what a person reads the header for; its parents stay one tap away
+    // in the fold's menu.
+    final plans = <({List<BrewCrumb> shown, List<BrewCrumb> folded, int at})>[
+      (shown: shown, folded: folded, at: 1),
+      if (shown.length > 2)
+        (
+          shown: [crumbs.first, crumbs.last],
+          folded: crumbs.sublist(1, crumbs.length - 1),
+          at: 1,
+        ),
+      if (crumbs.length > 1)
+        (
+          shown: [crumbs.last],
+          folded: crumbs.sublist(0, crumbs.length - 1),
+          at: 0,
+        ),
+    ];
+
     return Semantics(
       container: true,
       explicitChildNodes: true,
       label: 'Breadcrumb',
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final widths = _fit(
+          final whole = _natural(
+            crumbs.last,
+            current,
+            MediaQuery.textScalerOf(context),
+            Directionality.of(context),
+          );
+          List<double>? fit(
+            ({List<BrewCrumb> shown, List<BrewCrumb> folded, int at}) plan,
+          ) => _fit(
             context,
-            shown,
+            plan.shown,
             current: current,
             parent: parent,
             available: constraints.maxWidth,
-            folded: folded.isEmpty ? 0 : minTarget + _separator,
+            folded: plan.folded.isEmpty ? 0 : minTarget + _separator,
           );
+          var plan = plans.first;
+          var widths = fit(plan);
+          for (final next in plans.skip(1)) {
+            if (widths != null && widths.last >= whole - 0.5) break;
+            final fitted = fit(next);
+            // A narrower plan is only worth it when it fits at all.
+            if (fitted == null) continue;
+            plan = next;
+            widths = fitted;
+          }
+          final shown = plan.shown;
+          final folded = plan.folded;
           // Too narrow for any parent: the page's own name is what matters.
           final from = widths == null ? shown.length - 1 : 0;
           final children = <Widget>[];
           for (var i = from; i < shown.length; i++) {
             final last = i == shown.length - 1;
             if (i > from) children.add(_Separator(style: style));
-            if (i == 1 && folded.isNotEmpty && widths != null) {
+            if (i == plan.at && folded.isNotEmpty && widths != null) {
               children
                 ..add(
                   _FoldedCrumbs(

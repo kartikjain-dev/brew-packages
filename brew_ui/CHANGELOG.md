@@ -17,7 +17,8 @@ of them knows about a router, so each takes ids and callbacks.
   keyboard focus can follow.
 - `BrewBreadcrumbs` (`BrewCrumb`, `BrewCrumbOption`) and `BrewPageHeader`:
   the last step is the title and the only heading; a step can be a link or a
-  menu of the pages beside it; a long trail folds its middle.
+  menu of the pages beside it; a long trail folds its middle, and a narrow
+  header folds parents before it shortens the page's own name.
 - `BrewCommandPalette` (`BrewCommand`, `rankBrewCommands`): arrows, Enter and
   Escape, recent commands first, and a fallback row when nothing matches.
 - `BrewPageDirectory` (`BrewDirectorySection`, `BrewDirectoryEntry`): every

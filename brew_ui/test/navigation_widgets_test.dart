@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:brew_ui/brew_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -869,6 +870,88 @@ void main() {
       await tester.tap(find.text('Trips'));
       await tester.pumpAndSettle();
       expect(went, 'trips');
+    });
+    testWidgets('a narrow header folds parents before it cuts the page\'s '
+        'name', (tester) async {
+      String? went;
+      Widget header(double width) => Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: BrewBreadcrumbs(
+            crumbs: [
+              BrewCrumb(label: 'Trips', onTap: () => went = 'trips'),
+              BrewCrumb(label: 'Trip details', onTap: () => went = 'trip'),
+              const BrewCrumb(label: 'Import itinerary'),
+            ],
+          ),
+        ),
+      );
+      bool cut(String label) {
+        final text = tester.renderObject<RenderParagraph>(find.text(label));
+        return text.didExceedMaxLines ||
+            text.getMaxIntrinsicWidth(double.infinity) > text.size.width + 0.5;
+      }
+
+      // From a wide header to a very narrow one, the trail goes through
+      // these forms in this order, and never back.
+      const whole = 0, middleFolded = 1, parentsFolded = 2, alone = 3;
+      final seen = <int>{};
+      var last = whole;
+      for (var width = 900.0; width >= 60; width -= 10) {
+        await pumpBrew(tester, header(width), size: const Size(1000, 200));
+        expect(tester.takeException(), isNull, reason: 'at $width');
+        final form = find.text('Trip details').evaluate().isNotEmpty
+            ? whole
+            : find.text('Trips').evaluate().isNotEmpty
+            ? middleFolded
+            : find.text('…').evaluate().isNotEmpty
+            ? parentsFolded
+            : alone;
+        expect(form, greaterThanOrEqualTo(last), reason: 'at $width');
+        // While a parent is still on show, the page's name is whole: a
+        // parent gives way first.
+        if (form < parentsFolded) {
+          expect(cut('Import itinerary'), isFalse, reason: 'at $width');
+        }
+        seen.add(form);
+        last = form;
+      }
+      expect(seen, {whole, middleFolded, parentsFolded, alone});
+
+      // A folded step is one tap away, the first one included.
+      final narrowest = <int, double>{};
+      for (var width = 900.0; width >= 60; width -= 10) {
+        await pumpBrew(tester, header(width), size: const Size(1000, 200));
+        if (find.text('Trip details').evaluate().isEmpty &&
+            find.text('Trips').evaluate().isNotEmpty) {
+          narrowest.putIfAbsent(middleFolded, () => width);
+        } else if (find.text('Trips').evaluate().isEmpty &&
+            find.text('…').evaluate().isNotEmpty) {
+          narrowest.putIfAbsent(parentsFolded, () => width);
+        }
+      }
+      await pumpBrew(
+        tester,
+        header(narrowest[middleFolded]!),
+        size: const Size(1000, 200),
+      );
+      await tester.tap(find.text('…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trip details'));
+      await tester.pumpAndSettle();
+      expect(went, 'trip');
+      await pumpBrew(
+        tester,
+        header(narrowest[parentsFolded]!),
+        size: const Size(1000, 200),
+      );
+      await tester.tap(find.text('…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trips'));
+      await tester.pumpAndSettle();
+      expect(went, 'trips');
+      expect(tester.takeException(), isNull);
     });
   });
 
