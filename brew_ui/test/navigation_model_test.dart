@@ -240,9 +240,8 @@ void main() {
       expect(find('  MAIL '), ['mail']);
       expect(find('dark mode'), ['settings.theme']);
       expect(find('burndown'), ['board.charts']);
-      expect(find('theme'), [
-        'settings.theme',
-      ], reason: 'another word for a page finds it like its name does');
+      const why = 'another word for a page finds it like its name does';
+      expect(find('theme'), ['settings.theme'], reason: why);
     });
 
     test('a name that starts with the query comes first', () {
