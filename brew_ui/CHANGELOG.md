@@ -45,9 +45,10 @@ Changed:
 
 Tests: behaviour, accessibility against Flutter's guidelines, and pixel
 baselines of `BrewNavigationGallery` at a phone and a wide width, light and
-dark. Those baselines are made on macOS (`test/goldens/macos/`), where the
-local CI script runs them; the component gallery's Linux baselines are
-unchanged.
+dark. Those baselines are made on macOS (`test/goldens/macos/`), where this
+package's tests are run now that hosted CI is off; the component gallery's
+Linux baselines are unchanged. The local CI script only analyzes this
+repository, so `flutter test` is run by hand before a release.
 
 ## 0.3.0 (repo tag v0.7.0)
 
