@@ -43,9 +43,11 @@ Changed:
   things an app can notice: the medium width shows a rail with a name under
   every icon, and it now asserts 2 to 5 destinations.
 
-Not covered by the gallery goldens: the baselines are made on Linux by the
-manual workflow, so the new components have behaviour and accessibility
-tests only until that workflow is run.
+Tests: behaviour, accessibility against Flutter's guidelines, and pixel
+baselines of `BrewNavigationGallery` at a phone and a wide width, light and
+dark. Those baselines are made on macOS (`test/goldens/macos/`), where the
+local CI script runs them; the component gallery's Linux baselines are
+unchanged.
 
 ## 0.3.0 (repo tag v0.7.0)
 
