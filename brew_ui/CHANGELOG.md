@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.4.0 (repo tag v0.8.0)
+
+Navigation, shared. An app describes its pages once and composes these; none
+of them knows about a router, so each takes ids and callbacks.
+
+- `BrewNavIndex` (`BrewNavGroup`, `BrewNavPage`, `BrewNavKind`, `BrewNavHit`):
+  one list of an app's pages. From it: the page a URL names (`activeFor`,
+  most specific match, filters and their order ignored), the trail to it
+  (`trailFor`), a link with ids taken from where the person is (`resolve`),
+  and a search over names and other words for a page (`search`).
+- `BrewNavBar`: a phone's bottom bar, 2 to 5 entries, one marker that slides
+  on a spring. Labels stop growing at 1.3x text.
+- `BrewNavRail` and `BrewSidebar` (`BrewSidebarSection`), and `BrewNavPanel`,
+  which springs between the two and keeps both built while it moves so
+  keyboard focus can follow.
+- `BrewBreadcrumbs` (`BrewCrumb`, `BrewCrumbOption`) and `BrewPageHeader`:
+  the last step is the title and the only heading; a step can be a link or a
+  menu of the pages beside it; a long trail folds its middle.
+- `BrewCommandPalette` (`BrewCommand`, `rankBrewCommands`): arrows, Enter and
+  Escape, recent commands first, and a fallback row when nothing matches.
+- `BrewPageDirectory` (`BrewDirectorySection`, `BrewDirectoryEntry`): every
+  page by section with one search field, a header and a footer, and a mode
+  that edits which pages are on the bar. In a short window it scrolls as one.
+- `BrewNavStyle` and `BrewNavItem`: the colours and entries all of the above
+  take. `BrewSpringValue`: a value that moves on `BrewMotion.spring` and
+  carries its velocity when retargeted.
+- `BrewNavigationGallery`: the components together, for a debug route.
+- All of them snap under reduced motion, keep 48 px touch targets and take
+  no hover-only action.
+
+Changed:
+
+- `BrewAdaptiveShell` is built from `BrewNavBar`, `BrewNavRail` and
+  `BrewSidebar` in place of Material's `NavigationBar` and `NavigationRail`.
+  Its constructor is unchanged; `compactBreakpoint`, `expandedBreakpoint` and
+  `style` are new and optional, and `BrewNavDestination` gains `badge`. Two
+  things an app can notice: the medium width shows a rail with a name under
+  every icon, and it now asserts 2 to 5 destinations.
+
+Not covered by the gallery goldens: the baselines are made on Linux by the
+manual workflow, so the new components have behaviour and accessibility
+tests only until that workflow is run.
+
 ## 0.3.0 (repo tag v0.7.0)
 
 - `BrewSignInButton` for `BrewSignInKind.google` shows Google's official
