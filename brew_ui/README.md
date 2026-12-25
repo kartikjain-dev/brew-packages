@@ -107,8 +107,8 @@ BrewAuthCard(
   `test/goldens/baselines/`. Never regenerate on macOS.
 - **Navigation goldens:** `BrewNavigationGallery` at a phone and a wide
   width, light and dark, in `test/goldens/macos/`. These are macOS baselines,
-  because the Mac is where this package's tests are run now that hosted CI
-  is off (the local CI script only analyzes this repository). Regenerate
-  them there with
+  made on the Mac this package is developed on. They skip on Linux, so the
+  hosted CI job does not compare them: run `flutter test` on a Mac before a
+  release. Regenerate them there with
   `flutter test --update-goldens test/goldens/navigation_gallery_golden_test.dart`,
   look at the images, and commit them.
