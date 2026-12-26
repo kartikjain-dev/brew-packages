@@ -106,9 +106,9 @@ BrewAuthCard(
   workflow. Download its artifact, look at it, and commit it to
   `test/goldens/baselines/`. Never regenerate on macOS.
 - **Navigation goldens:** `BrewNavigationGallery` at a phone and a wide
-  width, light and dark, in `test/goldens/macos/`. These are macOS baselines,
-  made on the Mac this package is developed on. They skip on Linux, so the
-  hosted CI job does not compare them: run `flutter test` on a Mac before a
-  release. Regenerate them there with
+  width, light and dark, once per platform: `test/goldens/macos/`, made on
+  the Mac this package is developed on, and `test/goldens/baselines/`, made
+  on Linux by the same workflow as the gallery's, which the hosted CI job
+  compares. Regenerate the macOS set on a Mac with
   `flutter test --update-goldens test/goldens/navigation_gallery_golden_test.dart`,
   look at the images, and commit them.
