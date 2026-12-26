@@ -5,8 +5,8 @@
 Tests only, nothing an app can notice. The navigation gallery's pixel
 baselines now exist for Linux as well (`test/goldens/baselines/`, next to the
 component gallery's), so the hosted CI job compares them; the macOS set in
-`test/goldens/macos/` stays for runs on a Mac. The hosted jobs use Flutter
-3.47.9, the version the apps are built with.
+`test/goldens/macos/` stays for runs on a Mac. The CI and goldens workflows
+use Flutter 3.47.9, the version the apps are built with.
 
 ## 0.4.0 (repo tag v0.8.0)
 

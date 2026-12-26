@@ -17,9 +17,8 @@ import '../harness.dart';
 /// Regenerate the macOS set with
 /// `flutter test --update-goldens test/goldens/navigation_gallery_golden_test.dart`
 /// on a Mac, and the Linux set with the workflow; look at the images, and
-/// commit them. On any other platform this skips. On Linux it also skips
-/// until its baselines exist, so the workflow can make them without CI
-/// turning red first.
+/// commit them. On any other platform this skips. A baseline that is missing
+/// fails its test: nothing here skips because a file is not there.
 void main() {
   final dir = Platform.isMacOS
       ? 'macos'
@@ -29,9 +28,6 @@ void main() {
   final skip = dir == null
       ? 'navigation baselines exist for macOS and Linux; skipped on '
             '${Platform.operatingSystem}'
-      : !autoUpdateGoldenFiles &&
-            !File('test/goldens/$dir/navigation_phone_light.png').existsSync()
-      ? 'no $dir navigation baselines yet; run the goldens workflow'
       : null;
 
   for (final (name, size) in const [
