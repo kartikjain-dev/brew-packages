@@ -506,25 +506,49 @@ void main() {
     testWidgets('bottom bar on phones', (tester) async {
       int? picked;
       await pumpBrew(tester, shell((i) => picked = i));
-      expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(BrewNavBar), findsOneWidget);
+      expect(find.byType(BrewNavRail), findsNothing);
       await tester.tap(find.text('Settings'));
       expect(picked, 1);
+      // A tap on the current destination is reported too.
+      await tester.tap(find.text('Home'));
+      expect(picked, 0);
     });
 
-    testWidgets('rail on tablets, extended on desktop', (tester) async {
-      await pumpBrew(tester, shell((_) {}), size: const Size(800, 800));
-      expect(find.byType(NavigationRail), findsOneWidget);
-      expect(
-        tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
-        isFalse,
+    testWidgets('labelled rail on tablets, sidebar on desktop', (tester) async {
+      int? picked;
+      await pumpBrew(
+        tester,
+        shell((i) => picked = i),
+        size: const Size(800, 800),
       );
+      expect(find.byType(BrewNavRail), findsOneWidget);
+      expect(find.byType(BrewSidebar), findsNothing);
+      expect(find.text('Settings'), findsOneWidget, reason: 'icons are named');
+      await tester.tap(find.text('Settings'));
+      expect(picked, 1);
 
       await pumpBrew(tester, shell((_) {}), size: const Size(1200, 800));
-      expect(
-        tester.widget<NavigationRail>(find.byType(NavigationRail)).extended,
-        isTrue,
+      expect(find.byType(BrewSidebar), findsOneWidget);
+      expect(find.byType(BrewNavRail), findsNothing);
+    });
+
+    testWidgets('an app can set its own breakpoints', (tester) async {
+      await pumpBrew(
+        tester,
+        BrewAdaptiveShell(
+          destinations: const [
+            BrewNavDestination(icon: Icons.home_outlined, label: 'Home'),
+            BrewNavDestination(icon: Icons.settings_outlined, label: 'More'),
+          ],
+          selectedIndex: 0,
+          onSelected: (_) {},
+          expandedBreakpoint: 840,
+          body: const Text('body'),
+        ),
+        size: const Size(900, 800),
       );
+      expect(find.byType(BrewSidebar), findsOneWidget);
     });
   });
 

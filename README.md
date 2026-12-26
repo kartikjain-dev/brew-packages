@@ -22,7 +22,7 @@ dependencies:
 |---|---|
 | [`brew_core`](brew_core) | Backend config, Supabase bootstrap, the `core.apps` registry, LLM config/keys and third-party connections against the shared `core.*` schema. UI-free by design. |
 | [`brew_auth`](brew_auth) | Sign-in (email, Google, GitHub, anonymous) on web, Android, iOS and desktop; router redirect and auth gate. Logic only. |
-| [`brew_ui`](brew_ui) | Design tokens, `buildBrewTheme`, and primitives for buttons, cards, states, auth and settings. Each app supplies its own palette. Also the shared identity: `BrewAppIdentity`, the "a Brew app" about tile and footer, and the app switcher. |
+| [`brew_ui`](brew_ui) | Design tokens, `buildBrewTheme`, and primitives for buttons, cards, states, auth and settings. Each app supplies its own palette. Also the shared identity: `BrewAppIdentity`, the "a Brew app" about tile and footer, and the app switcher. And the navigation parts: bottom bar, rail, sidebar, breadcrumb header, command palette and page directory over one list of pages. |
 
 ## Also here
 

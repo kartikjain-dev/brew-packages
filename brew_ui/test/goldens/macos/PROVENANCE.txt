@@ -1,0 +1,3 @@
+Flutter 3.47.9 • channel [user-branch] • git@github.com:flutter/flutter.git
+os: macOS 27.2.1 arm64
+command: flutter test --update-goldens test/goldens/navigation_gallery_golden_test.dart
