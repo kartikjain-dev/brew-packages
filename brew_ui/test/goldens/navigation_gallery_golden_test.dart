@@ -9,18 +9,26 @@ import '../harness.dart';
 /// Pixel baselines for the navigation components: bar, rail, sidebar,
 /// breadcrumbs and directory, as [BrewNavigationGallery] lays them out.
 ///
-/// These are made on macOS, the machine this package is developed on, and
-/// are kept apart in `macos/`. They skip on Linux, so the hosted CI job does
-/// not compare them: run `flutter test` on a Mac before a release. The
-/// component gallery's baselines are Linux ones and stay as they are.
-/// Regenerate with
+/// Fonts rasterise differently per platform, so there is one set for each
+/// platform that runs these tests: `macos/`, made on the Mac this package is
+/// developed on, and `baselines/`, made on linux/amd64 by the manual
+/// "Regenerate golden baselines" workflow to match the hosted CI job. Each
+/// platform compares against its own set and never writes the other's.
+/// Regenerate the macOS set with
 /// `flutter test --update-goldens test/goldens/navigation_gallery_golden_test.dart`
-/// on a Mac, look at the images, and commit them. Off macOS this skips.
+/// on a Mac, and the Linux set with the workflow; look at the images, and
+/// commit them. On any other platform this skips. A baseline that is missing
+/// fails its test: nothing here skips because a file is not there.
 void main() {
-  final skip = Platform.isMacOS
-      ? null
-      : 'navigation baselines are made on macOS; skipped on '
-            '${Platform.operatingSystem}';
+  final dir = Platform.isMacOS
+      ? 'macos'
+      : Platform.isLinux
+      ? 'baselines'
+      : null;
+  final skip = dir == null
+      ? 'navigation baselines exist for macOS and Linux; skipped on '
+            '${Platform.operatingSystem}'
+      : null;
 
   for (final (name, size) in const [
     ('phone', Size(390, 1700)),
@@ -39,7 +47,7 @@ void main() {
         await tester.pumpAndSettle();
         await expectLater(
           find.byType(BrewNavigationGallery),
-          matchesGoldenFile('macos/navigation_${name}_${brightness.name}.png'),
+          matchesGoldenFile('$dir/navigation_${name}_${brightness.name}.png'),
         );
       });
     }

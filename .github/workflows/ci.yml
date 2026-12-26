@@ -17,11 +17,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      # Pinned to match the Brew apps (see BREW/.github/workflows/ci.yml), so a
-      # stable bump can't break shared-package goldens before the apps move.
+      # Pinned to the version the Brew apps are built and tested with (the
+      # Mac and the Asus run this one), so the formatter and the analyzer
+      # agree with a local run, and a stable bump can't break shared-package
+      # goldens before the apps move. Keep goldens.yml on the same version.
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.44.8
+          flutter-version: 3.47.9
           channel: stable
           cache: true
       # One resolve for the whole workspace.
