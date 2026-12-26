@@ -953,6 +953,136 @@ void main() {
       expect(went, 'trips');
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('a folded step still offers its sibling pages', (tester) async {
+      String? picked;
+      Widget header(double width) => Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: BrewBreadcrumbs(
+            crumbs: [
+              BrewCrumb(
+                label: 'Personal',
+                options: const [
+                  BrewCrumbOption(id: 'mail', label: 'Mail', selected: true),
+                  BrewCrumbOption(id: 'tasks', label: 'Tasks'),
+                  BrewCrumbOption(id: 'trips', label: 'Trips'),
+                ],
+                onOption: (id) => picked = id,
+              ),
+              const BrewCrumb(label: 'Import a booking confirmation'),
+            ],
+          ),
+        ),
+      );
+      double? folded;
+      for (var width = 700.0; width >= 120 && folded == null; width -= 10) {
+        await pumpBrew(tester, header(width), size: const Size(1000, 400));
+        if (find.text('Personal').evaluate().isEmpty &&
+            find.text('…').evaluate().isNotEmpty) {
+          folded = width;
+        }
+      }
+      expect(folded, isNotNull, reason: 'the parent folds at some width');
+      await tester.tap(find.text('…'));
+      await tester.pumpAndSettle();
+      // The step is there, and it opens the same pages it did on the trail.
+      await tester.tap(find.text('Personal'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      await tester.tap(find.text('Trips'));
+      await tester.pumpAndSettle();
+      expect(picked, 'trips');
+      expect(find.text('Tasks'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a parent shorter than the fold is not folded: it would cost '
+        'the name room', (tester) async {
+      Widget header(double width) => Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: BrewBreadcrumbs(
+            crumbs: [
+              BrewCrumb(label: 'CI', onTap: () {}),
+              const BrewCrumb(label: 'Import a booking confirmation'),
+            ],
+          ),
+        ),
+      );
+      for (var width = 700.0; width >= 60; width -= 5) {
+        await pumpBrew(tester, header(width), size: const Size(1000, 200));
+        expect(tester.takeException(), isNull, reason: 'at $width');
+        expect(find.text('…'), findsNothing, reason: 'at $width');
+      }
+      await pumpBrew(tester, header(260), size: const Size(1000, 200));
+      expect(find.text('CI'), findsOneWidget);
+    });
+
+    testWidgets('one folded step is named in the singular', (tester) async {
+      final handle = tester.ensureSemantics();
+      Widget header(List<BrewCrumb> crumbs) => Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: 230, child: BrewBreadcrumbs(crumbs: crumbs)),
+      );
+      await pumpBrew(
+        tester,
+        header([
+          BrewCrumb(label: 'Personal', onTap: () {}),
+          const BrewCrumb(label: 'Import a booking confirmation'),
+        ]),
+        size: const Size(1000, 200),
+      );
+      expect(find.bySemanticsLabel('Show 1 hidden level'), findsOneWidget);
+      await pumpBrew(
+        tester,
+        header([
+          BrewCrumb(label: 'Personal', onTap: () {}),
+          BrewCrumb(label: 'Trips', onTap: () {}),
+          const BrewCrumb(label: 'Import a booking confirmation'),
+        ]),
+        size: const Size(1000, 200),
+      );
+      expect(find.bySemanticsLabel('Show 2 hidden levels'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('names are measured in the style they are painted in', (
+      tester,
+    ) async {
+      // What the text inherits counts: word spacing here, a font family or
+      // the system's bold text elsewhere.
+      await pumpBrew(
+        tester,
+        DefaultTextStyle.merge(
+          style: const TextStyle(wordSpacing: 40),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 900,
+              child: BrewBreadcrumbs(
+                crumbs: [
+                  BrewCrumb(label: 'Trips', onTap: () {}),
+                  const BrewCrumb(label: 'Import itinerary'),
+                ],
+              ),
+            ),
+          ),
+        ),
+        size: const Size(1000, 200),
+      );
+      for (final label in ['Trips', 'Import itinerary']) {
+        final text = tester.renderObject<RenderParagraph>(find.text(label));
+        expect(text.didExceedMaxLines, isFalse, reason: label);
+        expect(
+          text.getMaxIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(text.size.width + 0.5),
+          reason: label,
+        );
+      }
+    });
   });
 
   group('BrewCommandPalette', () {

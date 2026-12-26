@@ -44,15 +44,30 @@ class BrewCrumb {
   final ValueChanged<String>? onOption;
 
   bool get _hasMenu => options.length > 1 && onOption != null;
+
+  /// The menu of sibling pages, on the trail and inside the fold alike.
+  List<Widget> _optionItems() => [
+    for (final option in options)
+      MenuItemButton(
+        leadingIcon: option.icon == null ? null : Icon(option.icon, size: 18),
+        trailingIcon: option.selected
+            ? const Icon(Icons.check_rounded, size: 18)
+            : null,
+        onPressed: () => onOption!(option.id),
+        child: Text(option.label),
+      ),
+  ];
 }
 
 /// Where the current page sits, from its group down to the page itself.
 ///
 /// The last crumb is the current page: it is drawn as the title and is the
 /// only one announced as a heading. Earlier crumbs are quiet links. A trail
-/// longer than [maxVisible] folds its middle into a "…" menu, and the current
-/// page is the last thing to be cut short when space runs out; in a very
-/// narrow space only the current page is shown.
+/// longer than [maxVisible] folds its middle into a "…" menu. So does a
+/// shorter trail in a narrow space, parents and all, when that leaves the
+/// current page's name more room: the name is the last thing to be cut
+/// short. A folded step keeps what it did on the trail, its menu of sibling
+/// pages included. In a very narrow space only the current page is shown.
 class BrewBreadcrumbs extends StatelessWidget {
   const BrewBreadcrumbs({
     super.key,
@@ -97,8 +112,8 @@ class BrewBreadcrumbs extends StatelessWidget {
     // Narrower forms of the same trail, tried in turn when the one above
     // would cut the current page's name short: every step between the first
     // and the current folded, then every parent folded. The page's own name
-    // is what a person reads the header for; its parents stay one tap away
-    // in the fold's menu.
+    // is what a person reads the header for; while the fold fits, its
+    // parents stay one tap away in the fold's menu.
     final plans = <({List<BrewCrumb> shown, List<BrewCrumb> folded, int at})>[
       (shown: shown, folded: folded, at: 1),
       if (shown.length > 2)
@@ -121,9 +136,13 @@ class BrewBreadcrumbs extends StatelessWidget {
       label: 'Breadcrumb',
       child: LayoutBuilder(
         builder: (context, constraints) {
+          // Measured as Text will paint them: with what the style inherits
+          // and with the system's bold text.
+          final paintedCurrent = _painted(context, current);
+          final paintedParent = _painted(context, parent);
           final whole = _natural(
             crumbs.last,
-            current,
+            paintedCurrent,
             MediaQuery.textScalerOf(context),
             Directionality.of(context),
           );
@@ -132,8 +151,8 @@ class BrewBreadcrumbs extends StatelessWidget {
           ) => _fit(
             context,
             plan.shown,
-            current: current,
-            parent: parent,
+            current: paintedCurrent,
+            parent: paintedParent,
             available: constraints.maxWidth,
             folded: plan.folded.isEmpty ? 0 : minTarget + _separator,
           );
@@ -142,8 +161,11 @@ class BrewBreadcrumbs extends StatelessWidget {
           for (final next in plans.skip(1)) {
             if (widths != null && widths.last >= whole - 0.5) break;
             final fitted = fit(next);
-            // A narrower plan is only worth it when it fits at all.
+            // A narrower form is worth it only when it fits and gives the
+            // page's name more room. Folding a parent that is shorter than
+            // the fold's own button would hide it and cost room as well.
             if (fitted == null) continue;
+            if (widths != null && fitted.last <= widths.last) continue;
             plan = next;
             widths = fitted;
           }
@@ -189,6 +211,17 @@ class BrewBreadcrumbs extends StatelessWidget {
 
   static const _separator = 22.0;
   static const _smallest = 56.0;
+
+  /// [style] as a [Text] below [context] paints it.
+  static TextStyle _painted(BuildContext context, TextStyle style) {
+    var painted = style.inherit
+        ? DefaultTextStyle.of(context).style.merge(style)
+        : style;
+    if (MediaQuery.boldTextOf(context)) {
+      painted = painted.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    return painted;
+  }
 
   /// The width each crumb gets. When they do not all fit, parents are cut
   /// short first, from the left, and the current page last. Null when even
@@ -306,19 +339,7 @@ class _Crumb extends StatelessWidget {
 
     if (crumb._hasMenu) {
       return MenuAnchor(
-        menuChildren: [
-          for (final option in crumb.options)
-            MenuItemButton(
-              leadingIcon: option.icon == null
-                  ? null
-                  : Icon(option.icon, size: 18),
-              trailingIcon: option.selected
-                  ? const Icon(Icons.check_rounded, size: 18)
-                  : null,
-              onPressed: () => crumb.onOption!(option.id),
-              child: Text(option.label),
-            ),
-        ],
+        menuChildren: crumb._optionItems(),
         builder: (context, controller, _) => ConstrainedBox(
           constraints: BoxConstraints(minHeight: minHeight),
           child: NavTapTarget(
@@ -387,7 +408,15 @@ class _FoldedCrumbs extends StatelessWidget {
     return MenuAnchor(
       menuChildren: [
         for (final crumb in crumbs)
-          MenuItemButton(onPressed: crumb.onTap, child: Text(crumb.label)),
+          // As on the trail: a step with sibling pages opens them, any other
+          // goes to itself, and a plain heading is only named.
+          if (crumb._hasMenu)
+            SubmenuButton(
+              menuChildren: crumb._optionItems(),
+              child: Text(crumb.label),
+            )
+          else
+            MenuItemButton(onPressed: crumb.onTap, child: Text(crumb.label)),
       ],
       builder: (context, controller, _) => ConstrainedBox(
         constraints: BoxConstraints.tightFor(
@@ -395,7 +424,9 @@ class _FoldedCrumbs extends StatelessWidget {
           height: minHeight,
         ),
         child: NavTapTarget(
-          label: 'Show ${crumbs.length} hidden levels',
+          label: crumbs.length == 1
+              ? 'Show 1 hidden level'
+              : 'Show ${crumbs.length} hidden levels',
           onTap: () =>
               controller.isOpen ? controller.close() : controller.open(),
           focusRing: style.focusRing,

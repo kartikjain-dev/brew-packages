@@ -18,7 +18,9 @@ of them knows about a router, so each takes ids and callbacks.
 - `BrewBreadcrumbs` (`BrewCrumb`, `BrewCrumbOption`) and `BrewPageHeader`:
   the last step is the title and the only heading; a step can be a link or a
   menu of the pages beside it; a long trail folds its middle, and a narrow
-  header folds parents before it shortens the page's own name.
+  header folds parents before it shortens the page's own name. A folded step
+  keeps its menu of sibling pages, and a parent is folded only when that
+  gives the name more room.
 - `BrewCommandPalette` (`BrewCommand`, `rankBrewCommands`): arrows, Enter and
   Escape, recent commands first, and a fallback row when nothing matches.
 - `BrewPageDirectory` (`BrewDirectorySection`, `BrewDirectoryEntry`): every
