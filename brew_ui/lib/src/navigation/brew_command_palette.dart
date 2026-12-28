@@ -48,9 +48,10 @@ class BrewCommand {
   final VoidCallback? onRun;
 }
 
-/// Ranks [commands] against [query]: every word has to match somewhere, and a
-/// name with a word that starts with the query beats one that only contains it, which
-/// beats a keyword, which beats the group or detail. Order is otherwise kept.
+/// Ranks [commands] against [query]: every word has to match somewhere. A
+/// name that is the query comes first, then a keyword that is the query, then
+/// a name with a word that starts with it, then a keyword, then the group or
+/// detail. Order is otherwise kept.
 List<BrewCommand> rankBrewCommands(List<BrewCommand> commands, String query) {
   final words = query.toLowerCase().trim().split(RegExp(r'\s+'))
     ..removeWhere((w) => w.isEmpty);
@@ -71,8 +72,12 @@ List<BrewCommand> rankBrewCommands(List<BrewCommand> commands, String query) {
     );
     if (!everyWord) continue;
     final int score;
-    if (label == whole || keywords.contains(whole)) {
+    if (label == whole) {
       score = 100;
+    } else if (keywords.contains(whole)) {
+      // Typing a command's own name has to reach it, even when the same word
+      // is another command's keyword ("mail" for the inbox).
+      score = 90;
     } else if (label.startsWith(whole) ||
         label.split(RegExp(r'[\s&/-]+')).any((w) => w.startsWith(whole))) {
       score = 80;
