@@ -1,8 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (repo tag v0.9.0)
 
-Tests only, nothing an app can notice. The navigation gallery's pixel
+- Search ranking: a name that is the typed text now comes before another
+  page's alias or keyword that is the typed text, in `BrewNavIndex.search`
+  and `rankBrewCommands`. Typing "mail" lists the page called Mail first and
+  the inbox (alias "mail") second; before, the two tied, and the tie went to
+  a destination over a setting in `search` and to the earlier command in
+  `rankBrewCommands`.
+- `BrewNavRail.onReselected`: when set, a tap on the selected entry calls it
+  with the entry's bounds in global coordinates instead of `onSelected`, so an
+  app can open a menu beside that entry without looking for the marker.
+  `brewNavIndicatorKey` stays for tests.
+
+Tests: the navigation gallery's pixel
 baselines now exist for Linux as well (`test/goldens/baselines/`, next to the
 component gallery's), so the hosted CI job compares them; the macOS set in
 `test/goldens/macos/` stays for runs on a Mac. The CI and goldens workflows

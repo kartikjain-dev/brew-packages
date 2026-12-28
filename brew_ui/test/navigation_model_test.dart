@@ -249,6 +249,32 @@ void main() {
       expect(find('set').first, 'settings');
     });
 
+    test('a page named like the query comes before one it is an alias of', () {
+      final pages = BrewNavIndex(
+        groups: const [],
+        pages: const [
+          BrewNavPage(id: 'mailbox', label: 'Mailbox rules', location: '/r'),
+          BrewNavPage(
+            id: 'inbox',
+            label: 'Inbox',
+            location: '/inbox',
+            aliases: ['mail', 'email'],
+          ),
+          BrewNavPage(
+            id: 'settings.mail',
+            label: 'Mail',
+            location: '/settings/mail',
+          ),
+        ],
+      );
+      List<String> ids(String q) => [
+        for (final hit in pages.search(q)) hit.page.id,
+      ];
+      // The name, then the alias, then a name that only starts with it.
+      expect(ids('mail'), ['settings.mail', 'inbox', 'mailbox']);
+      expect(ids('email'), ['inbox']);
+    });
+
     test('the start of a name counts across its words', () {
       final pages = BrewNavIndex(
         groups: const [],

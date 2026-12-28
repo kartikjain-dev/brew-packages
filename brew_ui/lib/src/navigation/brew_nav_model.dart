@@ -261,8 +261,9 @@ class BrewNavIndex {
   }
 
   /// Listed pages that match every word of [query], best first: a name that
-  /// is the query, then one with a word that starts with it, then an
-  /// alias, then the group or parent. An empty query finds nothing.
+  /// is the query, then an alias that is the query, then a name with a word
+  /// that starts with it, then an alias, then the group or parent. An empty
+  /// query finds nothing.
   List<BrewNavHit> search(String query, {int? limit}) {
     final words = query.toLowerCase().trim().split(RegExp(r'\s+'))
       ..removeWhere((w) => w.isEmpty);
@@ -302,9 +303,11 @@ class BrewNavIndex {
         return 0;
       }
     }
-    // Another word for a page counts like its name: "mail" should open the
-    // inbox, not only a settings page that happens to be called Mail.
-    if (label == whole || aliases.contains(whole)) return 100;
+    // A page's own name comes first, so typing "mail" reaches the page
+    // called Mail. Another word for a page comes right after it, ahead of
+    // every partial match: "mail" still lists the inbox second.
+    if (label == whole) return 100;
+    if (aliases.contains(whole)) return 90;
     // A word of the name counts like its start, so "board" finds Master
     // Board ahead of its own Board charts view (a destination sorts first).
     if (label.startsWith(whole) ||

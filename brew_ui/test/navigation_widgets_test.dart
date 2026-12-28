@@ -256,6 +256,56 @@ void main() {
       expect(tester.getBottomLeft(find.text('Account')).dy, closeTo(892, 1));
     });
 
+    testWidgets('a tap on the selected entry reports where that entry is', (
+      tester,
+    ) async {
+      final taps = <String>[];
+      final again = <(String, Rect)>[];
+      await pumpBrew(
+        tester,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: BrewNavRail(
+            items: _items,
+            selectedId: 'agents',
+            onSelected: taps.add,
+            onReselected: (id, bounds) => again.add((id, bounds)),
+          ),
+        ),
+        size: const Size(800, 900),
+      );
+      await tester.tap(find.text('Agents'));
+      expect(taps, isEmpty);
+      expect(again.single.$1, 'agents');
+      // The bounds are the entry's own row, on screen.
+      final label = tester.getRect(find.text('Agents'));
+      expect(again.single.$2.contains(label.center), isTrue);
+      expect(again.single.$2.width, BrewNavRail.defaultWidth);
+      // One row, not the rest of the rail below it.
+      expect(again.single.$2.height, lessThan(100));
+      expect(
+        again.single.$2.contains(tester.getCenter(find.text('Home'))),
+        isFalse,
+      );
+      // Another entry is an ordinary pick.
+      await tester.tap(find.text('Home'));
+      expect(taps, ['home']);
+      expect(again, hasLength(1));
+    });
+
+    testWidgets('without onReselected the selected entry is an ordinary tap', (
+      tester,
+    ) async {
+      final taps = <String>[];
+      await pumpBrew(
+        tester,
+        rail(selected: 'agents', onSelected: taps.add),
+        size: const Size(800, 900),
+      );
+      await tester.tap(find.text('Agents'));
+      expect(taps, ['agents']);
+    });
+
     testWidgets('scrolls in a short window instead of clipping', (
       tester,
     ) async {
@@ -1296,6 +1346,33 @@ void main() {
       expect([for (final c in found) c.id], ['board', 'charts']);
       expect(rankBrewCommands(commands(), 'ctrl+i').single.id, 'mail');
       expect(rankBrewCommands(commands(), 'board mail'), isEmpty);
+    });
+
+    test('ranking puts a command named like the query before a keyword', () {
+      const inbox = BrewCommand(
+        id: 'inbox',
+        label: 'Inbox',
+        group: 'Personal',
+        icon: Icons.inbox,
+        keywords: ['mail', 'email'],
+      );
+      const mail = BrewCommand(
+        id: 'settings.mail',
+        label: 'Mail',
+        group: 'Settings',
+        icon: Icons.mail,
+      );
+      const rules = BrewCommand(
+        id: 'rules',
+        label: 'Mailbox rules',
+        group: 'Settings',
+        icon: Icons.rule,
+      );
+      List<String> ids(String q) => [
+        for (final c in rankBrewCommands(const [rules, inbox, mail], q)) c.id,
+      ];
+      expect(ids('mail'), ['settings.mail', 'inbox', 'rules']);
+      expect(ids('email'), ['inbox']);
     });
   });
 

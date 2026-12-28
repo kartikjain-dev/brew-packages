@@ -56,6 +56,7 @@ class BrewNavRail extends StatefulWidget {
     required this.items,
     required this.selectedId,
     required this.onSelected,
+    this.onReselected,
     this.leading,
     this.trailing,
     this.style,
@@ -71,8 +72,14 @@ class BrewNavRail extends StatefulWidget {
   final List<BrewNavItem> items;
   final String? selectedId;
 
-  /// Called for every tap, including one on the selected entry.
+  /// Called for every tap, including one on the selected entry unless
+  /// [onReselected] takes it.
   final ValueChanged<String> onSelected;
+
+  /// When set, a tap on the selected entry calls this instead of
+  /// [onSelected], with the entry's bounds in global coordinates: the place
+  /// to open a menu of that entry's pages from.
+  final void Function(String id, Rect bounds)? onReselected;
 
   /// Above the entries: the app mark, a search button. It scrolls with
   /// them when the window is too short for the whole rail.
@@ -170,13 +177,25 @@ class _BrewNavRailState extends State<BrewNavRail>
               for (final item in widget.items)
                 SizedBox(
                   height: extent,
-                  child: _RailEntry(
-                    item: item,
-                    selected: item.id == widget.selectedId,
-                    style: style,
-                    labelStyle: labelStyle,
-                    scaler: scaler,
-                    onTap: () => widget.onSelected(item.id),
+                  child: Builder(
+                    builder: (entry) => _RailEntry(
+                      item: item,
+                      selected: item.id == widget.selectedId,
+                      style: style,
+                      labelStyle: labelStyle,
+                      scaler: scaler,
+                      onTap: () {
+                        final again = widget.onReselected;
+                        if (again == null || item.id != widget.selectedId) {
+                          return widget.onSelected(item.id);
+                        }
+                        final box = entry.findRenderObject()! as RenderBox;
+                        again(
+                          item.id,
+                          box.localToGlobal(Offset.zero) & box.size,
+                        );
+                      },
+                    ),
                   ),
                 ),
             ],
