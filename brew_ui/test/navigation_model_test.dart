@@ -253,13 +253,13 @@ void main() {
       final pages = BrewNavIndex(
         groups: const [],
         pages: const [
+          BrewNavPage(id: 'mailbox', label: 'Mailbox rules', location: '/r'),
           BrewNavPage(
             id: 'inbox',
             label: 'Inbox',
             location: '/inbox',
             aliases: ['mail', 'email'],
           ),
-          BrewNavPage(id: 'mailbox', label: 'Mailbox rules', location: '/r'),
           BrewNavPage(
             id: 'settings.mail',
             label: 'Mail',

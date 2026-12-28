@@ -5,8 +5,9 @@
 - Search ranking: a name that is the typed text now comes before another
   page's alias or keyword that is the typed text, in `BrewNavIndex.search`
   and `rankBrewCommands`. Typing "mail" lists the page called Mail first and
-  the inbox (alias "mail") second; before, the two tied and the earlier one
-  in the list won.
+  the inbox (alias "mail") second; before, the two tied, and the tie went to
+  a destination over a setting in `search` and to the earlier command in
+  `rankBrewCommands`.
 - `BrewNavRail.onReselected`: when set, a tap on the selected entry calls it
   with the entry's bounds in global coordinates instead of `onSelected`, so an
   app can open a menu beside that entry without looking for the marker.

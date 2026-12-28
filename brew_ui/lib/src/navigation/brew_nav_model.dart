@@ -262,7 +262,8 @@ class BrewNavIndex {
 
   /// Listed pages that match every word of [query], best first: a name that
   /// is the query, then an alias that is the query, then a name with a word
-  /// that starts with it, then an alias, then the group or parent. An empty query finds nothing.
+  /// that starts with it, then an alias, then the group or parent. An empty
+  /// query finds nothing.
   List<BrewNavHit> search(String query, {int? limit}) {
     final words = query.toLowerCase().trim().split(RegExp(r'\s+'))
       ..removeWhere((w) => w.isEmpty);

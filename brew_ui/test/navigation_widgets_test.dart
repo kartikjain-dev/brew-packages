@@ -281,6 +281,8 @@ void main() {
       final label = tester.getRect(find.text('Agents'));
       expect(again.single.$2.contains(label.center), isTrue);
       expect(again.single.$2.width, BrewNavRail.defaultWidth);
+      // One row, not the rest of the rail below it.
+      expect(again.single.$2.height, lessThan(100));
       expect(
         again.single.$2.contains(tester.getCenter(find.text('Home'))),
         isFalse,
@@ -1367,7 +1369,7 @@ void main() {
         icon: Icons.rule,
       );
       List<String> ids(String q) => [
-        for (final c in rankBrewCommands(const [inbox, rules, mail], q)) c.id,
+        for (final c in rankBrewCommands(const [rules, inbox, mail], q)) c.id,
       ];
       expect(ids('mail'), ['settings.mail', 'inbox', 'rules']);
       expect(ids('email'), ['inbox']);
