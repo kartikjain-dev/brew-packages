@@ -80,7 +80,7 @@ class BrewButton extends StatelessWidget {
         Size(fullWidth ? double.infinity : 64, height),
       ),
       padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
+        EdgeInsets.symmetric(horizontal: hPad, vertical: largeText ? 4 : 0),
       ),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(borderRadius: context.brewShape.controlRadius),
@@ -137,7 +137,7 @@ class BrewButton extends StatelessWidget {
               Flexible(
                 child: Text(
                   label,
-                  textAlign: TextAlign.center,
+                  textAlign: largeText ? TextAlign.center : null,
                   overflow: largeText ? null : TextOverflow.ellipsis,
                 ),
               ),
