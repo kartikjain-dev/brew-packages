@@ -57,6 +57,7 @@ class BrewButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.brewColors;
     final type = context.brewType;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1;
     final (double height, double hPad, double fontSize) = switch (size) {
       BrewButtonSize.sm => (36.0, 14.0, 13.0),
       BrewButtonSize.md => (44.0, 20.0, 14.0),
@@ -78,7 +79,9 @@ class BrewButton extends StatelessWidget {
       minimumSize: WidgetStatePropertyAll(
         Size(fullWidth ? double.infinity : 64, height),
       ),
-      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: hPad)),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: hPad, vertical: largeText ? 4 : 0),
+      ),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(borderRadius: context.brewShape.controlRadius),
       ),
@@ -131,7 +134,13 @@ class BrewButton extends StatelessWidget {
                 Icon(icon, size: fontSize + 4),
                 const SizedBox(width: 8),
               ],
-              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: largeText ? TextAlign.center : null,
+                  overflow: largeText ? null : TextOverflow.ellipsis,
+                ),
+              ),
             ],
           );
 

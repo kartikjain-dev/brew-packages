@@ -1,5 +1,6 @@
 import 'package:brew_ui/brew_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'harness.dart';
@@ -31,6 +32,35 @@ void main() {
       });
     }
   }
+
+  testWidgets('button labels wrap instead of being cut off at 200% text', (
+    tester,
+  ) async {
+    const label = 'Continue with Google';
+    for (final size in BrewButtonSize.values) {
+      await pumpBrew(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Center(
+            child: BrewButton(
+              label: label,
+              icon: Icons.login,
+              size: size,
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      final text = tester.renderObject<RenderParagraph>(find.text(label));
+      expect(text.didExceedMaxLines, isFalse, reason: size.name);
+      expect(
+        tester.getSize(find.byType(TextButton)).height,
+        greaterThanOrEqualTo(text.size.height),
+        reason: size.name,
+      );
+    }
+  });
 
   // Negative control: proves the contrast check can fail, so the passes above
   // mean something.
